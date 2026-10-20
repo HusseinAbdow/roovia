@@ -301,4 +301,34 @@ class UserService {
         .set(payload, SetOptions(merge: true))
         .timeout(_networkTimeout);
   }
+
+  /// Saves non-username profile details only (Phase 2D.13F.1). Username
+  /// values are owned by the trusted backend Callables; no editable flow may
+  /// write users/{uid}.username or user_profiles/{uid}.username directly.
+  Future<void> updateProfileDetails({required String name, String? profileImageUrl}) async {
+    final user = _currentUser;
+    final trimmedName = name.trim();
+
+    if (trimmedName.isEmpty) {
+      throw const UserServiceException('Display name cannot be empty.');
+    }
+
+    final payload = <String, dynamic>{'name': trimmedName};
+
+    if (profileImageUrl != null) {
+      payload['profileImageUrl'] = profileImageUrl;
+    }
+
+    try {
+      await user.updateDisplayName(trimmedName).timeout(_networkTimeout);
+    } catch (_) {
+      // Best effort only; Firestore remains source of truth for profile screen.
+    }
+
+    await _db
+        .collection('users')
+        .doc(user.uid)
+        .set(payload, SetOptions(merge: true))
+        .timeout(_networkTimeout);
+  }
 }

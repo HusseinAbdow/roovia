@@ -9,11 +9,19 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 
 import '../models/user_model.dart';
 import '../services/user_service.dart';
+import '../services/username_service.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final RooviaUser user;
+  final UserService? userServiceForTest;
+  final UsernameService? usernameServiceForTest;
 
-  const EditProfileScreen({super.key, required this.user});
+  const EditProfileScreen({
+    super.key,
+    required this.user,
+    this.userServiceForTest,
+    this.usernameServiceForTest,
+  });
 
   @override
   State<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -23,7 +31,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   static const _darkGreen = Color(0xFF0B3D2E);
   static const _surfaceGreen = Color(0xFFE9F7EE);
 
-  final UserService _userService = UserService();
+  late final UserService _userService = widget.userServiceForTest ?? UserService();
+  late final UsernameService _usernameService = widget.usernameServiceForTest ?? UsernameService();
   final ImagePicker _imagePicker = ImagePicker();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _usernameController = TextEditingController();
@@ -34,12 +43,21 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   bool _uploadingAvatar = false;
   double _avatarUploadProgress = 0;
 
+  // Save baselines captured against the passed-in profile; usernames only
+  // change through the trusted backend, never through direct writes here.
+  String _baselineUsername = '';
+  String _baselineName = '';
+  String _baselineImageUrl = '';
+
   @override
   void initState() {
     super.initState();
     _nameController.text = widget.user.name;
     _usernameController.text = widget.user.username;
     _profileImageUrl = widget.user.profileImageUrl;
+    _baselineUsername = normalizeUsernameValue(widget.user.username);
+    _baselineName = widget.user.name.trim();
+    _baselineImageUrl = widget.user.profileImageUrl;
   }
 
   @override
@@ -323,7 +341,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
 
     final name = _nameController.text.trim();
-    final username = _usernameController.text.trim().toLowerCase();
 
     if (name.isEmpty) {
       ScaffoldMessenger.of(
@@ -332,35 +349,41 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       return;
     }
 
+    final detailsDirty = name != _baselineName || _profileImageUrl != _baselineImageUrl;
+
     setState(() => _saving = true);
     try {
-      await _userService.updateProfile(
-        name: name,
-        username: username,
-        profileImageUrl: _profileImageUrl,
+      final outcome = await saveProfileEdit(
+        currentUsername: _baselineUsername,
+        requestedUsername: _usernameController.text,
+        detailsDirty: detailsDirty,
+        changeUsername: _usernameService.changeUsername,
+        saveDetails: () =>
+            _userService.updateProfileDetails(name: name, profileImageUrl: _profileImageUrl),
       );
 
       if (!mounted) {
         return;
       }
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Profile updated successfully.')));
-      Navigator.of(context).pop(true);
-    } on UserServiceException catch (e) {
-      if (!mounted) {
-        return;
+      if (outcome.usernameCommitted) {
+        _baselineUsername = normalizeUsernameValue(_usernameController.text);
       }
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } catch (e) {
-      if (!mounted) {
-        return;
+      if (outcome.detailsCommitted) {
+        _baselineName = name;
+        _baselineImageUrl = _profileImageUrl;
       }
-      debugPrint('Profile save error: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unable to update profile right now. Please try again.')),
-      );
+
+      if (outcome.success) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Profile updated successfully.')));
+        Navigator.of(context).pop(true);
+      } else {
+        // Callable or details failure: username and fields stay as-is for a
+        // retry; nothing was partially committed without context.
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(outcome.userMessage)));
+      }
     } finally {
       if (mounted) {
         setState(() => _saving = false);
