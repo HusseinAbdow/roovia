@@ -84,6 +84,13 @@ bool usernameChanged(String current, String next) {
   return normalizeUsernameValue(current) != normalizeUsernameValue(next);
 }
 
+/// Pure display helper: renders an @-badge for claimed usernames and nothing
+/// for the unclaimed sentinel ''. Screens must never render an isolated '@'.
+String usernameBadge(String username) {
+  final normalized = normalizeUsernameValue(username);
+  return normalized.isEmpty ? '' : '@$normalized';
+}
+
 /// Pure parse of the backend result. Only the documented shape and statuses
 /// are accepted; anything else becomes a generic failure (never a crash and
 /// never raw data surfaced to the UI).

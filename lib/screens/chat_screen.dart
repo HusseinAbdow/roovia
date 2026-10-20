@@ -68,18 +68,15 @@ class _ChatScreenState extends State<ChatScreen> {
         });
       } else {
         setState(() {
-          final emailPrefix = (firebaseUser.email ?? '').split('@').first.toLowerCase();
-          final cleaned = emailPrefix.replaceAll(RegExp(r'[^a-z0-9_]'), '');
-          final base = cleaned.isEmpty ? 'user000' : cleaned;
-          final padded = base.padRight(3, '0');
-          final fallbackUsername = padded.substring(0, padded.length > 20 ? 20 : padded.length);
+          // Phase 2D.13F.2: unclaimed sentinel '' for usernames — no email
+          // prefix or other fabricated value; display falls back to name.
           _currentUser = RooviaUser(
             uid: firebaseUser.uid,
             name: firebaseUser.displayName?.trim().isNotEmpty == true
                 ? firebaseUser.displayName!.trim()
                 : (firebaseUser.email ?? 'User').split('@').first,
             email: firebaseUser.email ?? '',
-            username: fallbackUsername,
+            username: '',
             profileImageUrl: '',
             rating: 0.0,
           );

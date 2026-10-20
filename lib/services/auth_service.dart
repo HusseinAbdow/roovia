@@ -16,7 +16,6 @@ class AuthServiceException implements Exception {
 
 class AuthService {
   static const Duration _networkTimeout = Duration(seconds: 15);
-  static final RegExp _usernameInvalidChars = RegExp(r'[^a-z0-9_]');
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -49,13 +48,15 @@ class AuthService {
 
       await firebaseUser.updateDisplayName(name).timeout(_networkTimeout);
 
-      final generatedUsername = await _generateUniqueUsernameFromEmail(email);
-
+      // Phase 2D.13F.2: new accounts register with the explicit unclaimed
+      // sentinel ''. Usernames are claimed later through the trusted backend
+      // Callables; registration performs no availability queries, no email
+      // prefix generation, and no usernames/* or user_profiles/* writes.
       final user = RooviaUser(
         uid: firebaseUser.uid,
         name: name,
         email: email,
-        username: generatedUsername,
+        username: '',
         profileImageUrl: '',
       );
 
@@ -223,76 +224,14 @@ class AuthService {
   }
 
   RooviaUser _buildAuthBackedUser(User firebaseUser, String email) {
-    final prefix = email.split('@').first.toLowerCase();
-    final normalizedPrefix = prefix.replaceAll(_usernameInvalidChars, '');
-
     return RooviaUser(
       uid: firebaseUser.uid,
       name: firebaseUser.displayName?.trim().isNotEmpty == true
           ? firebaseUser.displayName!.trim()
           : email.split('@').first,
       email: firebaseUser.email ?? email,
-      username: normalizedPrefix.isNotEmpty ? normalizedPrefix : 'user000',
+      username: '',
       profileImageUrl: '',
-    );
-  }
-
-  Future<bool> _usernameExists(String username) async {
-    final normalizedUsername = username.trim().toLowerCase();
-    if (normalizedUsername.isEmpty) {
-      return false;
-    }
-
-    final query = await _db
-        .collection('users')
-        .where('username', isEqualTo: normalizedUsername)
-        .limit(1)
-        .get()
-        .timeout(_networkTimeout);
-
-    return query.docs.isNotEmpty;
-  }
-
-  String _normalizeUsernameBase(String input) {
-    final lowered = input.toLowerCase();
-    final withoutSymbols = lowered.replaceAll(_usernameInvalidChars, '');
-
-    if (withoutSymbols.isEmpty) {
-      return 'user';
-    }
-
-    if (withoutSymbols.length < 3) {
-      return withoutSymbols.padRight(3, '0');
-    }
-
-    if (withoutSymbols.length > 20) {
-      return withoutSymbols.substring(0, 20);
-    }
-
-    return withoutSymbols;
-  }
-
-  Future<String> _generateUniqueUsernameFromEmail(String email) async {
-    final prefix = email.split('@').first;
-    final baseUsername = _normalizeUsernameBase(prefix);
-
-    if (!await _usernameExists(baseUsername)) {
-      return baseUsername;
-    }
-
-    final seed = DateTime.now().millisecondsSinceEpoch;
-    for (var i = 0; i < 50; i++) {
-      final candidateNumber = ((seed + i * 73) % 900 + 100).toString();
-      final trimmedBase = baseUsername.length > 17 ? baseUsername.substring(0, 17) : baseUsername;
-      final candidate = '$trimmedBase$candidateNumber';
-
-      if (!await _usernameExists(candidate)) {
-        return candidate;
-      }
-    }
-
-    throw const AuthServiceException(
-      'Unable to assign a unique username right now. Please try again.',
     );
   }
 }

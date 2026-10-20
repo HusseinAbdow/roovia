@@ -28,16 +28,15 @@ class RooviaUser {
 
   factory RooviaUser.fromFirestore(Map<String, dynamic> map) {
     final email = map['email'] as String? ?? '';
-    final emailPrefix = email.split('@').first.toLowerCase();
-    final normalizedFallback = emailPrefix.replaceAll(RegExp(r'[^a-z0-9_]'), '');
 
     return RooviaUser(
       uid: map['uid'] as String? ?? '',
       name: map['name'] as String? ?? '',
       email: email,
-      username: (map['username'] as String?)?.toLowerCase().trim().isNotEmpty == true
-          ? (map['username'] as String).toLowerCase().trim()
-          : (normalizedFallback.isNotEmpty ? normalizedFallback : 'user000'),
+      // Phase 2D.13F.2: the username is either a trusted backend value or the
+      // explicit unclaimed sentinel ''. No email-prefix fabrication here;
+      // ownership stays backend-enforced via usernames/* reservations.
+      username: (map['username'] as String?)?.toLowerCase().trim() ?? '',
       profileImageUrl: (map['profileImageUrl'] as String?)?.trim() ?? '',
       rating: map['rating']?.toDouble() ?? 0.0,
     );

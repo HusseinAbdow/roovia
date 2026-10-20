@@ -9,6 +9,7 @@ import '../models/house_model.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 import '../services/house_service.dart';
+import '../services/username_service.dart';
 import 'edit_profile_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -68,17 +69,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  String _fallbackUsername(User firebaseUser) {
-    final emailPrefix = (firebaseUser.email ?? '').split('@').first.toLowerCase();
-    final cleaned = emailPrefix.replaceAll(RegExp(r'[^a-z0-9_]'), '');
-
-    if (cleaned.length >= 3) {
-      return cleaned.length > 20 ? cleaned.substring(0, 20) : cleaned;
-    }
-
-    return 'user000';
-  }
-
   RooviaUser _buildProfile({required User firebaseUser, required Map<String, dynamic>? rawData}) {
     final fallback = RooviaUser(
       uid: firebaseUser.uid,
@@ -86,7 +76,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ? firebaseUser.displayName!.trim()
           : (firebaseUser.email ?? 'Roovia User').split('@').first,
       email: firebaseUser.email ?? 'No email available',
-      username: _fallbackUsername(firebaseUser),
+      username: '',
       profileImageUrl: '',
       rating: 0.0,
     );
@@ -245,13 +235,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ).textTheme.headlineSmall?.copyWith(color: _darkGreen, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 6),
-          Text(
-            '@${user.username}',
-            textAlign: TextAlign.center,
-            style: Theme.of(
-              context,
-            ).textTheme.bodyLarge?.copyWith(color: _darkGreen.withValues(alpha: 0.62)),
-          ),
+          if (user.username.isNotEmpty)
+            Text(
+              usernameBadge(user.username),
+              textAlign: TextAlign.center,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(color: _darkGreen.withValues(alpha: 0.62)),
+            ),
         ],
       ),
     );
@@ -369,8 +360,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       future: _houseService.getUserNamesByIds([currentHouse.leaderId]),
       builder: (context, namesSnapshot) {
         final leaderName =
-            (namesSnapshot.data ?? const <String, String>{})[currentHouse.leaderId] ??
-            'Owner';
+            (namesSnapshot.data ?? const <String, String>{})[currentHouse.leaderId] ?? 'Owner';
 
         return Container(
           padding: const EdgeInsets.all(22),
