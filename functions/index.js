@@ -2,6 +2,7 @@ const functions = require('firebase-functions');
 const admin = require('firebase-admin');
 const { handleClaimUsername, handleChangeUsername } = require('./usernames');
 const { handleHouseWrite } = require('./housePublic');
+const { handleUserWrite } = require('./publicProfile');
 const { handleJoinByInvite } = require('./invites');
 
 admin.initializeApp();
@@ -531,6 +532,21 @@ exports.syncHousePublic = functions.firestore
     // Snapshots are advisory only: the handler projects current committed
     // state transactionally, so redelivery order cannot corrupt output.
     return handleHouseWrite(db, context.params.houseId);
+  });
+
+/**
+ * Phase 2D.13G.1 trusted public-profile projection (NOT deployed).
+ *
+ * Security gate: clients can still write their own user_profiles document.
+ * Restrict those writes before deploying this trigger; until then the
+ * projection is exercised only against the emulator.
+ */
+exports.syncUserPublicProfile = functions.firestore
+  .document('users/{uid}')
+  .onWrite(async (change, context) => {
+    // Snapshots are advisory only: the handler projects current committed
+    // state transactionally, so redelivery order cannot corrupt output.
+    return handleUserWrite(db, context.params.uid);
   });
 
 /**
