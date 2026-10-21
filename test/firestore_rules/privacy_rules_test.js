@@ -1,16 +1,15 @@
 // Firestore rules tests for the Phase 2D.2 public-data security foundation.
 //
 // New collections (no application migration yet):
-//   user_profiles/{uid}  -> public directory (signed-in read, self write,
-//                           strict allowlist, no rating, no sensitive keys;
-//                           username '' allowed as unclaimed sentinel 2D.13D)
+//   user_profiles/{uid}  -> public directory (signed-in read, NO client writes
+//                           since 2D.13G.2; trusted backend/Admin SDK
+//                           projection only, unverified usernames stay '')
 //   house_public/{id}    -> discovery summaries (signed-in read, NO client
 //                           writes; backend sync required - see below)
 //   usernames/{name}     -> reservation map (evaluated, NOT enabled: client
 //                           writes stay denied to prevent unlimited squatting.
-//                           Safe use needs atomic batch with user_profiles via
-//                           getAfter() plus client dual-write support from the
-//                           next checkpoint.)
+//                           Reservation authority is the username Callables in
+//                           functions/usernames.js.)
 //
 // Preserved (regression guards in this file):
 //   users/{uid}, houses/{houseId} permissions are unchanged.
@@ -141,197 +140,82 @@ async function run() {
     await expectDenied('unauth profile get', getDoc(profileDoc(unauth, USER_A)));
     await expectDenied('unauth profile list', getDocs(collection(unauth, 'user_profiles')));
 
-    // ---------- USER PROFILES: legitimate self writes ----------
-    await assertSucceeds(setDoc(profileDoc(userB, USER_B), validProfile(USER_B)));
-    await assertSucceeds(updateDoc(profileDoc(userA, USER_A), { name: 'New Name' }));
-    await assertSucceeds(updateDoc(profileDoc(userA, USER_A), { bio: '' }));
+    // ---------- USER PROFILES: client writes are denied (2D.13G.2) ----------
+    // The directory is a trusted backend projection. Well-formed owner writes
+    // must fail too: a self write could otherwise publish an impersonating
+    // display name or an unverified username.
+    const ownerCtx = env.authenticatedContext('user-owner').firestore();
+    await expectDenied(
+      'owner profile create',
+      setDoc(profileDoc(ownerCtx, 'user-owner'), validProfile('user-owner')),
+    );
+    await expectDenied(
+      'owner profile create with sentinel username',
+      setDoc(
+        profileDoc(ownerCtx, 'user-owner'),
+        validProfile('user-owner', { username: '' }),
+      ),
+    );
+    await expectDenied(
+      'owner profile update (name)',
+      updateDoc(profileDoc(userA, USER_A), { name: 'New Name' }),
+    );
+    await expectDenied(
+      'owner profile update (bio)',
+      updateDoc(profileDoc(userA, USER_A), { bio: '' }),
+    );
+    await expectDenied(
+      'owner profile update (username)',
+      updateDoc(profileDoc(userA, USER_A), { username: 'now_claimed' }),
+    );
+    await expectDenied('owner profile delete', deleteDoc(profileDoc(userA, USER_A)));
 
-    // ---------- USER PROFILES: cross-user ----------
+    // Cross-user attempts remain denied.
     await expectDenied(
       'cross-user profile create',
-      setDoc(profileDoc(userA, 'user-cross'), validProfile('user-cross')),
+      setDoc(profileDoc(userB, 'user-cross'), validProfile('user-cross')),
     );
     await expectDenied(
       'cross-user profile update',
-      updateDoc(profileDoc(userA, USER_B), { name: 'Hijacked' }),
-    );
-
-    // ---------- USER PROFILES: ownership ----------
-    const ownerCtx = env.authenticatedContext('user-owner').firestore();
-    await expectDenied(
-      'profile create with mismatched uid field',
-      setDoc(profileDoc(ownerCtx, 'user-owner'), validProfile('someone-else')),
+      updateDoc(profileDoc(userB, USER_A), { name: 'Hijacked' }),
     );
     await expectDenied(
-      'profile update changes uid field',
-      updateDoc(profileDoc(userA, USER_A), { uid: USER_B }),
+      'cross-user profile delete',
+      deleteDoc(profileDoc(userB, USER_A)),
     );
 
-    // ---------- USER PROFILES: sensitive / unknown fields ----------
-    const sensitiveCases = {
-      email: 'a@example.com',
-      fcmToken: 'tok123',
-      fcmTokenUpdatedAt: new Date('2026-10-01T10:00:00Z'),
-      currentHouseId: 'house-1',
-      profileImageStoragePath: 'users/user-a/profile/x.jpg',
-      amountOwed: 100,
-      balance: 50,
-      rating: 4.5,
-      isAdmin: true,
-      foo: 'bar',
-    };
-    for (const [key, value] of Object.entries(sensitiveCases)) {
-      await expectDenied(
-        `profile update with forbidden field ${key}`,
-        updateDoc(profileDoc(userA, USER_A), { [key]: value }),
-      );
-    }
-    const sensCtx = env.authenticatedContext('user-sens').firestore();
-    await expectDenied(
-      'profile create with sensitive field email',
-      setDoc(profileDoc(sensCtx, 'user-sens'), validProfile('user-sens', { email: 'x@y.z' })),
-    );
-    await expectDenied(
-      'profile create with unknown field',
-      setDoc(profileDoc(sensCtx, 'user-sens'), validProfile('user-sens', { foo: 'bar' })),
-    );
-
-    // ---------- USER PROFILES: types / lengths ----------
-    const invalidCreates = {
-      'empty name': validProfile('user-v1', { name: '' }),
-      'oversized name': validProfile('user-v2', { name: 'x'.repeat(81) }),
-      'uppercase username': validProfile('user-v3', { username: 'Test_User' }),
-      'short username': validProfile('user-v4', { username: 'ab' }),
-      'long username': validProfile('user-v5', { username: 'a'.repeat(21) }),
-      'bad username chars': validProfile('user-v6', { username: 'bad-name!' }),
-      'non-string avatar': validProfile('user-v7', { profileImageUrl: 123 }),
-      'oversized avatar': validProfile('user-v8', { profileImageUrl: 'https://e.com/' + 'x'.repeat(2049) }),
-      'oversized bio': validProfile('user-v9', { bio: 'x'.repeat(501) }),
-      'non-string bio': validProfile('user-v10', { bio: 7 }),
-      'missing updatedAt': (() => {
-        const p = validProfile('user-v11');
-        delete p.updatedAt;
-        return p;
-      })(),
-      'string updatedAt': validProfile('user-v12', { updatedAt: 'now' }),
-    };
-    for (const [label, payload] of Object.entries(invalidCreates)) {
-      const ctx = env.authenticatedContext(payload.uid).firestore();
-      await expectDenied(`profile create invalid: ${label}`, setDoc(profileDoc(ctx, payload.uid), payload));
-    }
-
-    // ---------- 2D.13D: unclaimed username sentinel (username == '') ----------
-    // A public profile may exist without a claimed username. '' asserts no
-    // name, holds no reservation, and changes nothing else about the contract:
-    // ownership, allowlist, lengths, auth, and delete rules all still apply.
-    const emptyCtx = env.authenticatedContext('user-empty').firestore();
-
-    // 1. Owner can create a valid public profile with username: ''.
-    await assertSucceeds(
-      setDoc(profileDoc(emptyCtx, 'user-empty'), validProfile('user-empty', { username: '' })),
-    );
-
-    // 2. Owner can update permitted public fields while username remains ''.
-    await assertSucceeds(
-      updateDoc(profileDoc(emptyCtx, 'user-empty'), { name: 'Still No Handle' }),
-    );
-    await assertSucceeds(updateDoc(profileDoc(emptyCtx, 'user-empty'), { bio: 'Filling in later' }));
-    await assertSucceeds(
-      updateDoc(profileDoc(emptyCtx, 'user-empty'), {
-        profileImageUrl: 'https://example.com/b.png',
-      }),
-    );
-
-    // The sentinel does not lock the owner out of a later valid username.
-    await assertSucceeds(
-      updateDoc(profileDoc(emptyCtx, 'user-empty'), { username: 'now_claimed' }),
-    );
-    await assertSucceeds(updateDoc(profileDoc(emptyCtx, 'user-empty'), { username: '' }));
-
-    // 3. Valid nonempty usernames still work.
-    const validCtx = env.authenticatedContext('user-valid2').firestore();
-    await assertSucceeds(
-      setDoc(
-        profileDoc(validCtx, 'user-valid2'),
-        validProfile('user-valid2', { username: 'another_ok' }),
-      ),
-    );
-
-    // 4. Invalid nonempty usernames are rejected (rules do not trim).
-    const badNames = ['has space', ' a', 'a ', 'UPPER', 'ab', 'a'.repeat(21), 'bad-name!'];
-    for (let i = 0; i < badNames.length; i += 1) {
-      const uid = `user-bad${i}`;
-      const ctx = env.authenticatedContext(uid).firestore();
-      await expectDenied(
-        `invalid nonempty username ${JSON.stringify(badNames[i])}`,
-        setDoc(profileDoc(ctx, uid), validProfile(uid, { username: badNames[i] })),
-      );
-    }
-
-    // 5. Missing username field is rejected.
-    const missingCtx = env.authenticatedContext('user-nousername').firestore();
-    const missingPayload = validProfile('user-nousername');
-    delete missingPayload.username;
-    await expectDenied(
-      'profile create with missing username field',
-      setDoc(profileDoc(missingCtx, 'user-nousername'), missingPayload),
-    );
-
-    // 6. Another user cannot modify the sentinel profile.
-    await expectDenied(
-      'cross-user update of sentinel profile',
-      updateDoc(profileDoc(userB, 'user-empty'), { name: 'Hijacked' }),
-    );
-    await expectDenied(
-      'cross-user overwrite of sentinel profile',
-      setDoc(profileDoc(userB, 'user-empty'), validProfile('user-empty', { username: '' })),
-    );
-
-    // 7. Unauthenticated writes are rejected.
+    // Unauthenticated writes remain denied.
     await expectDenied(
       'unauth profile create',
       setDoc(profileDoc(unauth, 'user-anon'), validProfile('user-anon', { username: '' })),
     );
     await expectDenied(
       'unauth profile update',
-      updateDoc(profileDoc(unauth, 'user-empty'), { name: 'Anon' }),
+      updateDoc(profileDoc(unauth, USER_A), { name: 'Anon' }),
     );
-    await expectDenied('unauth profile delete', deleteDoc(profileDoc(unauth, 'user-empty')));
+    await expectDenied('unauth profile delete', deleteDoc(profileDoc(unauth, USER_A)));
 
-    // 8. Extra private fields are rejected even alongside the sentinel.
-    const sneakCtx = env.authenticatedContext('user-sneak').firestore();
-    await expectDenied(
-      'sentinel create with private email field',
-      setDoc(
-        profileDoc(sneakCtx, 'user-sneak'),
-        validProfile('user-sneak', { username: '', email: 'sneak@example.com' }),
-      ),
-    );
-    await expectDenied(
-      'sentinel update with private field',
-      updateDoc(profileDoc(emptyCtx, 'user-empty'), { fcmToken: 'tok' }),
-    );
+    // The trusted backend path is unaffected: Admin SDK bypasses rules.
+    await env.withSecurityRulesDisabled(async (context) => {
+      const adminDb = context.firestore();
+      await setDoc(
+        doc(adminDb, 'user_profiles', 'user-backend'),
+        validProfile('user-backend', { username: '' }),
+      );
+      await updateDoc(doc(adminDb, 'user_profiles', 'user-backend'), {
+        name: 'Backend Updated',
+      });
+      await deleteDoc(doc(adminDb, 'user_profiles', 'user-backend'));
+    });
+    console.log('Admin SDK profile writes bypass rules (backend compatible).');
 
-    // 9. Client writes to usernames remain denied (reservation authority untouched).
-    await expectDenied(
-      'username claim still denied for clients',
-      setDoc(usernameDoc(emptyCtx, 'fresh_claim'), {
-        uid: 'user-empty',
-        updatedAt: new Date('2026-10-01T10:00:00Z'),
-      }),
-    );
-
-    // 10. Sentinel profile deletion remains denied.
-    await expectDenied(
-      'self sentinel profile delete',
-      deleteDoc(profileDoc(emptyCtx, 'user-empty')),
-    );
-    await expectDenied(
-      'cross-user sentinel profile delete',
-      deleteDoc(profileDoc(userB, 'user-empty')),
-    );
+    // Read policy is unchanged after the write lockdown.
+    await assertSucceeds(getDoc(profileDoc(userB, USER_A)));
+    await assertSucceeds(getDocs(collection(userB, 'user_profiles')));
+    await expectDenied('unauth profile get after lockdown', getDoc(profileDoc(unauth, USER_A)));
 
     // 11. Private users/houses rules unchanged.
+    await assertSucceeds(updateDoc(doc(userA, 'users', USER_A), { name: 'Owner Rename' }));
     await expectDenied(
       'cross-user users update',
       updateDoc(doc(userB, 'users', USER_A), { name: 'Hijacked' }),
@@ -341,10 +225,6 @@ async function run() {
       updateDoc(doc(unauth, 'users', USER_A), { name: 'Anon' }),
     );
     await expectDenied('cross-user users delete', deleteDoc(doc(userB, 'users', USER_A)));
-
-    // ---------- USER PROFILES: delete ----------
-    await expectDenied('self profile delete', deleteDoc(profileDoc(userA, USER_A)));
-    await expectDenied('cross-user profile delete', deleteDoc(profileDoc(userA, USER_B)));
 
     // ---------- HOUSE PUBLIC: reads ----------
     await assertSucceeds(getDoc(housePublicDoc(userA, 'house-1')));

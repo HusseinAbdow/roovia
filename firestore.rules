@@ -59,42 +59,17 @@ service cloud.firestore {
     // Phase 2D.2 public data foundation. No application migration yet:
     // existing users/houses permissions below are unchanged.
     //
-    // user_profiles/{uid} is the future public directory. The private
-    // users/{uid} document keeps email, FCM tokens, storage paths, and
-    // house-membership pointers; none of those keys are allowlisted here.
-    // rating is intentionally excluded until its authority/usage is set.
-    function validPublicProfile() {
-      return request.resource.data.keys().hasOnly(
-            ['uid', 'name', 'username', 'profileImageUrl', 'bio', 'updatedAt'])
-          && request.resource.data.uid is string
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.name is string
-          && request.resource.data.name.size() >= 1
-          && request.resource.data.name.size() <= 80
-          && request.resource.data.username is string
-          // Phase 2D.13D: '' is the explicit unclaimed-username sentinel so a
-          // public profile may exist without a claimed username. Ownership
-          // and uniqueness stay backend-enforced via usernames/* reservations.
-          && (request.resource.data.username.size() == 0
-              || request.resource.data.username.matches('^[a-z0-9_]{3,20}$'))
-          && request.resource.data.profileImageUrl is string
-          && request.resource.data.profileImageUrl.size() <= 2048
-          && request.resource.data.bio is string
-          && request.resource.data.bio.size() <= 500
-          && request.resource.data.updatedAt is timestamp;
-    }
-
+    // Phase 2D.13G.2: user_profiles/{uid} is a trusted backend projection.
+    // The syncUserPublicProfile trigger (functions/publicProfile.js) is the
+    // only writer; it verifies username ownership against usernames/* and
+    // never copies private users/{uid} fields (email, tokens, storage paths,
+    // membership pointers). Clients may read (signed-in) but can never
+    // create/update/delete: even a well-formed self write could publish an
+    // impersonating name or an unverified username. Admin SDK operations from
+    // Cloud Functions and migration scripts bypass rules.
     match /user_profiles/{uid} {
       allow read: if signedIn();
-      allow create: if isSelf(uid)
-          && request.resource.data.uid == uid
-          && validPublicProfile();
-      allow update: if isSelf(uid)
-          && request.resource.data.uid == uid
-          && resource.data.uid == uid
-          && validPublicProfile();
-      // No delete: preserves member-list, chat-sender, and analytics
-      // references. Revisit only with tombstone semantics.
+      // No create/update/delete for clients.
     }
 
     // house_public/{houseId} is the future discovery summary. The

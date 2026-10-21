@@ -11,8 +11,8 @@
 //   - never copies private fields,
 //   - is idempotent across repeated applies,
 //   - performs zero writes in dry-run mode,
-//   - emits only rules-acceptable schemas (proven against the emulator with
-//     the committed firestore.rules via an authenticated client probe),
+//   - emits only schemas the trusted Admin SDK path can write while the
+//     committed firestore.rules deny every client write (2D.13G.2),
 //   - refuses production/unsafe configurations.
 //
 // Run with the Firestore emulator:
@@ -296,9 +296,9 @@ async function run() {
     existingBefore,
   );
 
-  // 15. Emulator Firestore rules accept the generated schemas: an
-  // authenticated owner can write the exact sentinel shape the backfill
-  // emits, while an invalid username is still rejected by the same rules.
+  // 15. Emulator Firestore rules deny ALL client writes to user_profiles
+  // (2D.13G.2). The trusted Admin SDK path, which the backfill uses, is
+  // still the only writer and accepts the exact sentinel shape it emits.
   const { initializeTestEnvironment, assertSucceeds, assertFails } = require(
     '@firebase/rules-unit-testing',
   );
@@ -310,27 +310,20 @@ async function run() {
   });
   try {
     const probe = env.authenticatedContext('bb-probe').firestore();
-    await assertSucceeds(
-      setDoc(doc(probe, 'user_profiles/bb-probe'), {
-        uid: 'bb-probe',
-        name: 'Probe',
-        username: '',
-        profileImageUrl: '',
-        bio: '',
-        updatedAt: new Date(),
-      }),
-    );
-    const badProbe = env.authenticatedContext('bb-probe-bad').firestore();
-    await assertFails(
-      setDoc(doc(badProbe, 'user_profiles/bb-probe-bad'), {
-        uid: 'bb-probe-bad',
-        name: 'Probe Bad',
-        username: 'Bad!',
-        profileImageUrl: '',
-        bio: '',
-        updatedAt: new Date(),
-      }),
-    );
+    const probeProfile = {
+      uid: 'bb-probe',
+      name: 'Probe',
+      username: '',
+      profileImageUrl: '',
+      bio: '',
+      updatedAt: new Date(),
+    };
+    await assertFails(setDoc(doc(probe, 'user_profiles/bb-probe'), probeProfile));
+    await env.withSecurityRulesDisabled(async (context) => {
+      await assertSucceeds(
+        setDoc(doc(context.firestore(), 'user_profiles/bb-probe'), probeProfile),
+      );
+    });
   } finally {
     await env.cleanup();
   }
