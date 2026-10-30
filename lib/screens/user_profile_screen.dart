@@ -2,6 +2,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../services/house_service.dart';
+
 class UserProfileScreen extends StatelessWidget {
   static const _darkGreen = Color(0xFF0B3D2E);
   static const _surfaceGreen = Color(0xFFE9F7EE);
@@ -10,18 +12,62 @@ class UserProfileScreen extends StatelessWidget {
 
   const UserProfileScreen({super.key, required this.userId});
 
+  /// Phase 2D.13H.4: display name from the public profile only. Valid name
+  /// -> trimmed name; missing/invalid -> 'Member'. Never derived from email.
+  @visibleForTesting
+  static String resolveDisplayName(Map<String, dynamic>? data) {
+    final name = data?['name'];
+    if (name is String && name.trim().isNotEmpty) {
+      return name.trim();
+    }
+    return HouseService.missingProfileDisplayName;
+  }
+
+  /// Phase 2D.13H.4: username badge from the public profile only. Returns
+  /// '@username' when a valid, non-empty username exists, otherwise ''
+  /// (badge hidden). Never fabricated; the unknown-placeholder badge is
+  /// never rendered.
+  @visibleForTesting
+  static String resolveUsernameBadge(Map<String, dynamic>? data) {
+    final username = data?['username'];
+    if (username is String) {
+      final cleaned = username.trim();
+      if (cleaned.isNotEmpty &&
+          !cleaned.contains(' ') &&
+          !cleaned.contains('@')) {
+        return '@$cleaned';
+      }
+    }
+    return '';
+  }
+
+  /// Phase 2D.13H.4: avatar URL from the public profile only. Empty or
+  /// non-string values fall back to the existing initials placeholder.
+  @visibleForTesting
+  static String resolveAvatarUrl(Map<String, dynamic>? data) {
+    final url = data?['profileImageUrl'];
+    if (url is String) {
+      return url.trim();
+    }
+    return '';
+  }
+
+  /// Phase 2D.13H.4: bio from the public profile only. Empty or non-string
+  /// values fall back to the existing empty state ('No bio yet').
+  @visibleForTesting
+  static String resolveBio(Map<String, dynamic>? data) {
+    final bio = data?['bio'];
+    if (bio is String) {
+      return bio.trim();
+    }
+    return '';
+  }
+
   String _toSafeString(dynamic value) {
     if (value is String) {
       return value.trim();
     }
     return '';
-  }
-
-  double _toSafeDouble(dynamic value) {
-    if (value is num) {
-      return value.toDouble();
-    }
-    return 0;
   }
 
   String _buildInitials(String name, String username, String fallback) {
@@ -49,7 +95,13 @@ class UserProfileScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Member Profile')),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('users').doc(userId).snapshots(),
+        // Phase 2D.13H.4: cross-user display data comes only from the public
+        // user_profiles/{uid} projection; the private users/{uid} document
+        // is never read and never used as a fallback.
+        stream: FirebaseFirestore.instance
+            .collection('user_profiles')
+            .doc(userId)
+            .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -85,9 +137,10 @@ class UserProfileScreen extends StatelessWidget {
 
           final name = _toSafeString(data['name']);
           final username = _toSafeString(data['username']);
-          final profileImageUrl = _toSafeString(data['profileImageUrl']);
-          final rating = _toSafeDouble(data['rating']);
-          final bio = _toSafeString(data['bio']);
+          final displayName = resolveDisplayName(data);
+          final usernameBadge = resolveUsernameBadge(data);
+          final profileImageUrl = resolveAvatarUrl(data);
+          final bio = resolveBio(data);
           final initials = _buildInitials(name, username, userId);
           final fallbackAvatar = CircleAvatar(
             radius: 52,
@@ -137,67 +190,24 @@ class UserProfileScreen extends StatelessWidget {
                         : fallbackAvatar,
                     const SizedBox(height: 14),
                     Text(
-                      name.isEmpty ? 'Roovia Member' : name,
+                      displayName,
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                         color: _darkGreen,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      username.isEmpty ? '@unknown' : '@$username',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: _darkGreen.withValues(alpha: 0.62),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(22),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x14000000), blurRadius: 18, offset: Offset(0, 10)),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: _surfaceGreen,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: const Icon(Icons.star_rounded, color: _darkGreen),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Rating',
-                          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: _darkGreen.withValues(alpha: 0.68),
-                            fontWeight: FontWeight.w700,
-                          ),
+                    if (usernameBadge.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        usernameBadge,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          color: _darkGreen.withValues(alpha: 0.62),
+                          fontWeight: FontWeight.w500,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          rating.toStringAsFixed(1),
-                          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            color: _darkGreen,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ],
                 ),
               ),
