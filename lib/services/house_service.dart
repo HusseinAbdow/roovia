@@ -57,29 +57,63 @@ class HouseService {
     return text.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
   }
 
-  String _fallbackNameFromUid(String uid) {
-    final trimmed = uid.trim();
-    if (trimmed.isEmpty) {
-      return 'Unknown member';
-    }
-    if (trimmed.length <= 8) {
-      return trimmed;
-    }
-    return '${trimmed.substring(0, 8)}...';
+  /// Phase 2D.13H.2: cross-user display names come exclusively from the public
+  /// user_profiles/{uid} projection. Missing or blank names fall back to this
+  /// constant; names are never derived from emails or usernames.
+  static const String missingProfileDisplayName = 'Member';
+
+  @visibleForTesting
+  static const int nameLookupChunkSize = 10;
+
+  @visibleForTesting
+  static List<String> normalizeNameLookupIds(List<String> userIds) {
+    return userIds.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
   }
 
-  String _nameFromUserData(Map<String, dynamic> data, String fallbackUid) {
-    final name = _extractStringField(data, const ['name', 'fullName']);
-    if (name.isNotEmpty) {
-      return name;
+  @visibleForTesting
+  static List<List<String>> chunkNameLookupIds(
+    List<String> ids, {
+    int chunkSize = nameLookupChunkSize,
+  }) {
+    final chunks = <List<String>>[];
+    for (var i = 0; i < ids.length; i += chunkSize) {
+      final end = (i + chunkSize > ids.length) ? ids.length : i + chunkSize;
+      chunks.add(ids.sublist(i, end));
+    }
+    return chunks;
+  }
+
+  @visibleForTesting
+  static String resolveProfileDisplayName(Map<String, dynamic>? data) {
+    final name = data?['name'];
+    if (name is String && name.trim().isNotEmpty) {
+      return name.trim();
+    }
+    return missingProfileDisplayName;
+  }
+
+  @visibleForTesting
+  static Future<Map<String, String>> resolveNamesForIds(
+    List<String> userIds, {
+    required Future<Map<String, Map<String, dynamic>>> Function(List<String> chunk) fetchProfiles,
+  }) async {
+    final normalizedIds = normalizeNameLookupIds(userIds);
+    if (normalizedIds.isEmpty) {
+      return const {};
     }
 
-    final email = _extractStringField(data, const ['email']);
-    if (email.isNotEmpty) {
-      return email.split('@').first;
+    final namesById = <String, String>{};
+    for (final chunk in chunkNameLookupIds(normalizedIds)) {
+      final profilesById = await fetchProfiles(chunk);
+      for (final entry in profilesById.entries) {
+        namesById[entry.key] = resolveProfileDisplayName(entry.value);
+      }
     }
 
-    return _fallbackNameFromUid(fallbackUid);
+    for (final id in normalizedIds) {
+      namesById.putIfAbsent(id, () => missingProfileDisplayName);
+    }
+    return namesById;
   }
 
   bool _matchesHouseName(String houseName, String query) {
@@ -628,74 +662,23 @@ class HouseService {
     return chars.join();
   }
 
+  /// Resolves cross-user display names from the public user_profiles/{uid}
+  /// projection only (Phase 2D.13H.2). The private users/{uid} document is
+  /// never consulted; missing profiles or blank names return
+  /// [missingProfileDisplayName].
   Future<Map<String, String>> getUserNamesByIds(List<String> userIds) async {
-    final normalizedIds = userIds
-        .map((id) => id.trim())
-        .where((id) => id.isNotEmpty)
-        .toSet()
-        .toList();
-
-    if (normalizedIds.isEmpty) {
-      return const {};
-    }
-
-    final namesById = <String, String>{};
-    const chunkSize = 10;
-
     try {
-      for (var i = 0; i < normalizedIds.length; i += chunkSize) {
-        final end = (i + chunkSize > normalizedIds.length) ? normalizedIds.length : i + chunkSize;
-        final chunk = normalizedIds.sublist(i, end);
-
-        final snapshot = await _db
-            .collection('users')
-            .where(FieldPath.documentId, whereIn: chunk)
-            .get()
-            .timeout(_networkTimeout);
-
-        for (final doc in snapshot.docs) {
-          final data = doc.data();
-          namesById[doc.id] = _nameFromUserData(data, doc.id);
-        }
-
-        final unresolvedFromChunk = chunk.where((id) => !namesById.containsKey(id)).toList();
-
-        if (unresolvedFromChunk.isNotEmpty) {
-          final byUidFieldSnapshot = await _db
-              .collection('users')
-              .where('uid', whereIn: unresolvedFromChunk)
+      return await resolveNamesForIds(
+        userIds,
+        fetchProfiles: (chunk) async {
+          final snapshot = await _db
+              .collection('user_profiles')
+              .where(FieldPath.documentId, whereIn: chunk)
               .get()
               .timeout(_networkTimeout);
-
-          for (final doc in byUidFieldSnapshot.docs) {
-            final data = doc.data();
-            final uid = _extractStringField(data, const ['uid']);
-            if (uid.isEmpty) {
-              continue;
-            }
-            namesById[uid] = _nameFromUserData(data, uid);
-          }
-        }
-
-        final stillUnresolved = chunk.where((id) => !namesById.containsKey(id)).toList();
-
-        for (final uid in stillUnresolved) {
-          try {
-            final userDoc = await _db.collection('users').doc(uid).get().timeout(_networkTimeout);
-
-            final data = userDoc.data();
-            if (data != null) {
-              namesById[uid] = _nameFromUserData(data, uid);
-            }
-          } catch (_) {}
-        }
-      }
-
-      for (final id in normalizedIds) {
-        namesById.putIfAbsent(id, () => _fallbackNameFromUid(id));
-      }
-
-      return namesById;
+          return {for (final doc in snapshot.docs) doc.id: doc.data()};
+        },
+      );
     } on FirebaseException catch (e, stackTrace) {
       debugPrint('HouseService.getUserNamesByIds firebase error: ${e.code}');
       debugPrintStack(stackTrace: stackTrace);
@@ -704,9 +687,9 @@ class HouseService {
       }
       if (e.code == 'permission-denied') {
         debugPrint(
-          'HouseService.getUserNamesByIds permission-denied: falling back to anonymized names. Update users read rules to enable full names.',
+          'HouseService.getUserNamesByIds permission-denied: falling back to display fallback names.',
         );
-        return {for (final id in normalizedIds) id: _fallbackNameFromUid(id)};
+        return {for (final id in normalizeNameLookupIds(userIds)) id: missingProfileDisplayName};
       }
       rethrow;
     } on TimeoutException catch (e, stackTrace) {
@@ -1025,15 +1008,11 @@ class HouseService {
 
     try {
       final callable = _functions.httpsCallable('joinByInvite');
-      final response = await callable
-          .call({'code': trimmedCode})
-          .timeout(_networkTimeout);
+      final response = await callable.call({'code': trimmedCode}).timeout(_networkTimeout);
 
       final rawData = response.data;
       final request = parseJoinInviteResult(
-        rawData is Map
-            ? Map<String, dynamic>.from(rawData)
-            : const <String, dynamic>{},
+        rawData is Map ? Map<String, dynamic>.from(rawData) : const <String, dynamic>{},
         normalizedUserId,
       );
       debugPrint('HouseService.joinByInviteCode backend request created | requestId=${request.id}');
