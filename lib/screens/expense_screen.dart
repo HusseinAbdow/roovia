@@ -15,6 +15,41 @@ class ExpenseScreen extends StatefulWidget {
 
   const ExpenseScreen({super.key, required this.house});
 
+  /// Phase 2D.13H.3: payer IDs are pure house-membership data (no Firestore).
+  @visibleForTesting
+  static List<String> payingMemberIdsFor(
+    List<String> houseMembers,
+    String currentUserId,
+  ) {
+    return houseMembers
+        .map((memberId) => memberId.trim())
+        .where((memberId) => memberId.isNotEmpty && memberId != currentUserId)
+        .toList();
+  }
+
+  /// Phase 2D.13H.3: payer display name from the public profile only.
+  /// Valid name -> trimmed name; missing/invalid -> 'Member'. Never derived
+  /// from emails, and usernames are never fabricated as display names.
+  @visibleForTesting
+  static String resolvePayerDisplayName(Map<String, dynamic>? data) {
+    final name = data?['name'];
+    if (name is String && name.trim().isNotEmpty) {
+      return name.trim();
+    }
+    return HouseService.missingProfileDisplayName;
+  }
+
+  /// Phase 2D.13H.3: avatar URL from the public profile only. Empty or
+  /// non-string values fall back to the existing initials placeholder.
+  @visibleForTesting
+  static String resolvePayerAvatarUrl(Map<String, dynamic>? data) {
+    final url = data?['profileImageUrl'];
+    if (url is String) {
+      return url.trim();
+    }
+    return '';
+  }
+
   @override
   State<ExpenseScreen> createState() => _ExpenseScreenState();
 }
@@ -356,13 +391,8 @@ class _CreateBillScreenState extends State<CreateBillScreen> {
 
   String get _currentUserId => FirebaseAuth.instance.currentUser?.uid ?? '';
 
-  List<String> get _payingMemberIds {
-    final currentUserId = _currentUserId;
-    return widget.house.members
-        .map((memberId) => memberId.trim())
-        .where((memberId) => memberId.isNotEmpty && memberId != currentUserId)
-        .toList();
-  }
+  List<String> get _payingMemberIds =>
+      ExpenseScreen.payingMemberIdsFor(widget.house.members, _currentUserId);
 
   double _suggestedAmountForCategory(String category) {
     switch (category) {
@@ -442,17 +472,20 @@ class _CreateBillScreenState extends State<CreateBillScreen> {
     await Future.wait(
       _payingMemberIds.map((memberId) async {
         try {
-          final doc = await _db.collection('users').doc(memberId).get();
-          final data = doc.data() ?? const <String, dynamic>{};
-          final name = ((data['name'] as String?)?.trim().isNotEmpty ?? false)
-              ? (data['name'] as String).trim()
-              : ((data['username'] as String?)?.trim().isNotEmpty ?? false)
-              ? (data['username'] as String).trim()
-              : 'Member';
-          final imageUrl = (data['profileImageUrl'] as String?)?.trim() ?? '';
-          result[memberId] = _MemberUiProfile(name: name, imageUrl: imageUrl);
+          // Phase 2D.13H.3: payer display data comes only from the public
+          // user_profiles/{uid} projection; the private users/{uid} document
+          // is never read and never used as a fallback.
+          final doc = await _db.collection('user_profiles').doc(memberId).get();
+          final data = doc.data();
+          result[memberId] = _MemberUiProfile(
+            name: ExpenseScreen.resolvePayerDisplayName(data),
+            imageUrl: ExpenseScreen.resolvePayerAvatarUrl(data),
+          );
         } catch (_) {
-          result[memberId] = const _MemberUiProfile(name: 'Member', imageUrl: '');
+          result[memberId] = _MemberUiProfile(
+            name: HouseService.missingProfileDisplayName,
+            imageUrl: '',
+          );
         }
       }),
     );
