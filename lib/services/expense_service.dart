@@ -9,10 +9,24 @@ import 'package:intl/intl.dart';
 import '../models/expense_model.dart';
 import '../models/payment_proof.dart';
 
+import 'house_service.dart';
+
 class ExpenseService {
   static const Duration _networkTimeout = Duration(seconds: 15);
   static const int _maxProofAttachmentCount = 3;
   static const int _maxProofAttachmentSizeBytes = 12 * 1024 * 1024;
+
+  /// Phase 2D.13H.5: cross-user display name for notifications, from the
+  /// public user_profiles/{uid} projection only. Valid name -> trimmed name;
+  /// missing/invalid -> 'Member'. Never derived from email or usernames; never
+  /// falls back to private users/{uid} documents.
+  static String resolveNotificationDisplayName(Map<String, dynamic>? data) {
+    final name = data?['name'];
+    if (name is String && name.trim().isNotEmpty) {
+      return name.trim();
+    }
+    return HouseService.missingProfileDisplayName;
+  }
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -515,14 +529,14 @@ class ExpenseService {
 
     // Notify the participant that the owner confirmed their payment.
     try {
-      // Get the user's name for better notification text
-      final userDoc = await _db.collection('users').doc(trimmedUserId).get();
-      final userData = userDoc.data() ?? const <String, dynamic>{};
-      final userName = (userData['name'] as String?)?.trim().isNotEmpty == true
-          ? (userData['name'] as String).trim()
-          : (userData['username'] as String?)?.trim().isNotEmpty == true
-          ? (userData['username'] as String).trim()
-          : 'Your';
+      // Phase 2D.13H.5: participant display name comes only from the public
+      // user_profiles/{uid} projection; the private users/{uid} document is
+      // never read and never used as a fallback.
+      final userDoc = await _db
+          .collection('user_profiles')
+          .doc(trimmedUserId)
+          .get();
+      final userName = resolveNotificationDisplayName(userDoc.data());
       final expenseTitle = (expenseData['title'] as String?) ?? 'a bill';
       final amountOwed = (participantSnapshot.data()?['amountOwed'] as num?)?.toDouble() ?? 0.0;
 
@@ -651,13 +665,14 @@ class ExpenseService {
     await _deleteProofAttachments(attachments);
 
     try {
-      final userDoc = await _db.collection('users').doc(trimmedUserId).get();
-      final userData = userDoc.data() ?? const <String, dynamic>{};
-      final userName = (userData['name'] as String?)?.trim().isNotEmpty == true
-          ? (userData['name'] as String).trim()
-          : (userData['username'] as String?)?.trim().isNotEmpty == true
-          ? (userData['username'] as String).trim()
-          : 'Your';
+      // Phase 2D.13H.5: participant display name comes only from the public
+      // user_profiles/{uid} projection; the private users/{uid} document is
+      // never read and never used as a fallback.
+      final userDoc = await _db
+          .collection('user_profiles')
+          .doc(trimmedUserId)
+          .get();
+      final userName = resolveNotificationDisplayName(userDoc.data());
       final expenseTitle = (expenseData['title'] as String?) ?? 'a bill';
 
       await _db
