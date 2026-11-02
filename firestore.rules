@@ -35,9 +35,72 @@ service cloud.firestore {
           );
     }
 
+    // Phase 2D.13I.2: private user documents are owner-only and have no
+    // client collection listing. Registration mirrors RooviaUser.toMap().
+    // Client updates are limited to profile presentation fields plus FCM
+    // registration; identity, username ownership, rating, and house
+    // membership stay server-owned. Existing legacy fields remain untouched
+    // because updates validate affectedKeys(), not the whole document.
+    function userFieldChanged(field) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny([field]);
+    }
+
     match /users/{uid} {
-      allow read: if signedIn();
-      allow create, update, delete: if isSelf(uid);
+      allow get: if isSelf(uid);
+      allow list: if false;
+
+      allow create: if isSelf(uid)
+          && request.resource.data.keys().hasOnly([
+               'uid', 'name', 'email', 'username',
+               'profileImageUrl', 'rating'
+             ])
+          && request.resource.data.keys().hasAll([
+               'uid', 'name', 'email', 'username', 'profileImageUrl'
+             ])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 200
+          && request.resource.data.email is string
+          && request.resource.data.email.size() <= 320
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.username == ''
+          && request.resource.data.profileImageUrl is string
+          && request.resource.data.profileImageUrl.size() <= 2048
+          && (!('rating' in request.resource.data) ||
+              request.resource.data.rating == 0);
+
+      allow update: if isSelf(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'name', 'profileImageUrl', 'profileImageStoragePath',
+               'profileImageUpdatedAt', 'fcmToken', 'fcmTokenUpdatedAt'
+             ])
+          && (!userFieldChanged('name') ||
+              (request.resource.data.name is string
+               && request.resource.data.name.size() > 0
+               && request.resource.data.name.size() <= 200))
+          && (!userFieldChanged('profileImageUrl') ||
+              (request.resource.data.profileImageUrl is string
+               && request.resource.data.profileImageUrl.size() <= 2048))
+          // Field removal is legitimate only for the avatar cleanup pointer.
+          && (!userFieldChanged('profileImageStoragePath') ||
+              !('profileImageStoragePath' in request.resource.data) ||
+              (request.resource.data.profileImageStoragePath is string
+               && request.resource.data.profileImageStoragePath.size() <= 512
+               && request.resource.data.profileImageStoragePath.matches(
+                    '^users/' + uid + '/profile/.*$')))
+          && (!userFieldChanged('profileImageUpdatedAt') ||
+              request.resource.data.profileImageUpdatedAt == request.time)
+          && (!userFieldChanged('fcmToken') ||
+              (request.resource.data.fcmToken is string
+               && request.resource.data.fcmToken.size() > 0
+               && request.resource.data.fcmToken.size() <= 4096))
+          && (!userFieldChanged('fcmTokenUpdatedAt') ||
+              request.resource.data.fcmTokenUpdatedAt == request.time);
+
+      // No client account-deletion path. A future flow must be an Admin-SDK
+      // backend that also handles membership, expenses, and FCM cleanup.
+      allow delete: if false;
     }
 
     match /houses/{houseId} {

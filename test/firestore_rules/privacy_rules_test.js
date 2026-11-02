@@ -11,8 +11,12 @@
 //                           Reservation authority is the username Callables in
 //                           functions/usernames.js.)
 //
+// Hardened in 2D.13I.2:
+//   users/{uid} is owner-only by document ID, has no client list, validates
+//   registration and allowed self-updates, and denies client deletes.
+//
 // Preserved (regression guards in this file):
-//   users/{uid}, houses/{houseId} permissions are unchanged.
+//   houses/{houseId} permissions are unchanged.
 //
 // Backend notes (do NOT implement here):
 //   house_public must mirror authoritative houses/{houseId} via a trusted
@@ -35,6 +39,8 @@ const {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
+  serverTimestamp,
   collection,
   getDocs,
 } = require('firebase/firestore');
@@ -46,6 +52,17 @@ const RULES = fs.readFileSync(path.join(__dirname, '../../firestore.rules'), 'ut
 
 const USER_A = 'user-a';
 const USER_B = 'user-b';
+const USER_LEGACY = 'user-legacy';
+
+const registrationPayload = (uid, email, overrides = {}) => ({
+  uid,
+  name: 'New User',
+  email,
+  username: '',
+  profileImageUrl: '',
+  rating: 0,
+  ...overrides,
+});
 
 const validProfile = (uid, overrides = {}) => ({
   uid,
@@ -92,6 +109,19 @@ async function seedData(env) {
       profileImageUrl: '',
       rating: 0,
     });
+    // Legacy-shaped document: extra private/server fields must survive
+    // unrelated allowed updates and must never become client-mutable.
+    await setDoc(doc(admin, 'users', USER_LEGACY), {
+      uid: USER_LEGACY,
+      name: 'Legacy User',
+      email: 'legacy@example.com',
+      username: 'legacy_name',
+      profileImageUrl: 'http://legacy.example.com/avatar.png',
+      rating: 4.5,
+      currentHouseId: 'house-1',
+      inviteCode: 'OLD01',
+      legacyFlag: true,
+    });
     await setDoc(doc(admin, 'houses', 'house-1'), {
       houseId: 'house-1',
       name: 'Sun House',
@@ -106,12 +136,14 @@ async function seedData(env) {
 // Non-aborting denial probe: records PERMITTED vs denied so a vulnerable
 // ruleset reports every hole in one run instead of aborting at the first.
 const permittedBypasses = [];
+let deniedSecurityProbes = 0;
 async function expectDenied(label, operation) {
   try {
     await operation;
     permittedBypasses.push(label);
     console.log(`VULNERABLE (permitted): ${label}`);
   } catch (error) {
+    deniedSecurityProbes += 1;
     console.log(`denied (safe): ${label}`);
   }
 }
@@ -119,6 +151,15 @@ async function expectDenied(label, operation) {
 const profileDoc = (db, uid) => doc(db, `user_profiles/${uid}`);
 const housePublicDoc = (db, hid) => doc(db, `house_public/${hid}`);
 const usernameDoc = (db, name) => doc(db, `usernames/${name}`);
+const userDoc = (db, uid) => doc(db, `users/${uid}`);
+
+async function adminGet(env, path) {
+  let snapshot = null;
+  await env.withSecurityRulesDisabled(async (context) => {
+    snapshot = await getDoc(doc(context.firestore(), path));
+  });
+  return snapshot;
+}
 
 async function run() {
   const env = await initializeTestEnvironment({
@@ -214,17 +255,244 @@ async function run() {
     await assertSucceeds(getDocs(collection(userB, 'user_profiles')));
     await expectDenied('unauth profile get after lockdown', getDoc(profileDoc(unauth, USER_A)));
 
-    // 11. Private users/houses rules unchanged.
-    await assertSucceeds(updateDoc(doc(userA, 'users', USER_A), { name: 'Owner Rename' }));
+    // ---------- PRIVATE USERS: reads (2D.13I.2) ----------
+    await assertSucceeds(getDoc(userDoc(userA, USER_A)));
     await expectDenied(
-      'cross-user users update',
-      updateDoc(doc(userB, 'users', USER_A), { name: 'Hijacked' }),
+      'cross-user private user get',
+      getDoc(userDoc(userB, USER_A)),
     );
     await expectDenied(
-      'unauth users update',
-      updateDoc(doc(unauth, 'users', USER_A), { name: 'Anon' }),
+      'authenticated private user list',
+      getDocs(collection(userA, 'users')),
     );
-    await expectDenied('cross-user users delete', deleteDoc(doc(userB, 'users', USER_A)));
+    await expectDenied(
+      'unauth private user get',
+      getDoc(userDoc(unauth, USER_A)),
+    );
+    await expectDenied(
+      'unauth private user list',
+      getDocs(collection(unauth, 'users')),
+    );
+
+    // ---------- PRIVATE USERS: registration create ----------
+    const registrant = env
+      .authenticatedContext('user-register', { email: 'register@example.com' })
+      .firestore();
+    await assertSucceeds(
+      setDoc(
+        userDoc(registrant, 'user-register'),
+        registrationPayload('user-register', 'register@example.com'),
+      ),
+    );
+    await expectDenied(
+      'registration with mismatched uid field',
+      setDoc(
+        userDoc(registrant, 'user-register-uid'),
+        registrationPayload(USER_B, 'register@example.com'),
+      ),
+    );
+    await expectDenied(
+      'registration with non-empty username',
+      setDoc(
+        userDoc(registrant, 'user-register-username'),
+        registrationPayload('user-register-username', 'register@example.com', {
+          username: 'claimed_name',
+        }),
+      ),
+    );
+    await expectDenied(
+      'registration with spoofed email',
+      setDoc(
+        userDoc(registrant, 'user-register-email'),
+        registrationPayload('user-register-email', 'victim@example.com'),
+      ),
+    );
+    await expectDenied(
+      'registration with non-zero rating',
+      setDoc(
+        userDoc(registrant, 'user-register-rating'),
+        registrationPayload('user-register-rating', 'register@example.com', {
+          rating: 5,
+        }),
+      ),
+    );
+    await expectDenied(
+      'registration with server-owned currentHouseId',
+      setDoc(
+        userDoc(registrant, 'user-register-house'),
+        registrationPayload('user-register-house', 'register@example.com', {
+          currentHouseId: 'house-1',
+        }),
+      ),
+    );
+    await expectDenied(
+      'registration with server-owned fcmToken',
+      setDoc(
+        userDoc(registrant, 'user-register-token'),
+        registrationPayload('user-register-token', 'register@example.com', {
+          fcmToken: 'token',
+        }),
+      ),
+    );
+    await expectDenied(
+      'registration with server-owned avatar path',
+      setDoc(
+        userDoc(registrant, 'user-register-path'),
+        registrationPayload('user-register-path', 'register@example.com', {
+          profileImageStoragePath: 'users/user-register-path/profile/avatar.png',
+        }),
+      ),
+    );
+    await expectDenied(
+      'registration with unknown field',
+      setDoc(
+        userDoc(registrant, 'user-register-unknown'),
+        registrationPayload('user-register-unknown', 'register@example.com', {
+          admin: true,
+        }),
+      ),
+    );
+    await expectDenied(
+      'cross-user registration create',
+      setDoc(
+        userDoc(userB, 'user-register-cross'),
+        registrationPayload('user-register-cross', 'register@example.com'),
+      ),
+    );
+    await expectDenied(
+      'registration with malformed name',
+      setDoc(
+        userDoc(registrant, 'user-register-name-type'),
+        registrationPayload('user-register-name-type', 'register@example.com', {
+          name: 42,
+        }),
+      ),
+    );
+
+    // ---------- PRIVATE USERS: allowed owner updates ----------
+    await assertSucceeds(updateDoc(userDoc(userA, USER_A), { name: 'Owner Rename' }));
+    await assertSucceeds(
+      updateDoc(userDoc(userA, USER_A), {
+        profileImageUrl: 'https://example.com/avatar.png',
+        profileImageStoragePath: `users/${USER_A}/profile/avatar_1.png`,
+        profileImageUpdatedAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(userDoc(userA, USER_A), {
+        profileImageUrl: '',
+        profileImageStoragePath: deleteField(),
+        profileImageUpdatedAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(userDoc(userA, USER_A), {
+        fcmToken: 'fcm-token-value',
+        fcmTokenUpdatedAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(
+      updateDoc(userDoc(userA, USER_A), {
+        name: 'Owner Rename Two',
+        profileImageUrl: 'https://example.com/avatar-2.png',
+      }),
+    );
+
+    // ---------- PRIVATE USERS: denied owner updates ----------
+    for (const [label, patch] of [
+      ['username mutation', { username: 'stolen_name' }],
+      ['uid mutation', { uid: USER_B }],
+      ['email mutation', { email: 'spoofed@example.com' }],
+      ['rating mutation', { rating: 5 }],
+      ['currentHouseId mutation', { currentHouseId: 'house-1' }],
+      ['unknown field insertion', { isAdmin: true }],
+      ['name deletion', { name: deleteField() }],
+      ['email deletion', { email: deleteField() }],
+      ['username deletion', { username: deleteField() }],
+      ['rating deletion', { rating: deleteField() }],
+      ['fcmToken deletion', { fcmToken: deleteField() }],
+      ['profileImageUrl deletion', { profileImageUrl: deleteField() }],
+    ]) {
+      await expectDenied(
+        `private user ${label}`,
+        updateDoc(userDoc(userA, USER_A), patch),
+      );
+    }
+
+    for (const [label, patch] of [
+      ['empty name', { name: '' }],
+      ['non-string name', { name: 42 }],
+      ['overlong name', { name: 'a'.repeat(201) }],
+      ['non-string avatar url', { profileImageUrl: 42 }],
+      ['overlong avatar url', { profileImageUrl: 'https://example.com/' + 'a'.repeat(2048) }],
+      ['empty fcm token', { fcmToken: '' }],
+      ['non-string fcm token', { fcmToken: 42 }],
+      [
+        'foreign avatar path',
+        { profileImageStoragePath: `users/${USER_B}/profile/avatar.png` },
+      ],
+      [
+        'malformed avatar path',
+        { profileImageStoragePath: 'profile_images/elsewhere/avatar.png' },
+      ],
+      ['forged avatar timestamp', { profileImageUpdatedAt: new Date('2020-01-01T00:00:00Z') }],
+      ['forged fcm timestamp', { fcmTokenUpdatedAt: new Date('2020-01-01T00:00:00Z') }],
+    ]) {
+      await expectDenied(
+        `private user ${label}`,
+        updateDoc(userDoc(userA, USER_A), patch),
+      );
+    }
+
+    await expectDenied(
+      'cross-user private user update',
+      updateDoc(userDoc(userB, USER_A), { name: 'Hijacked' }),
+    );
+    await expectDenied(
+      'unauth private user update',
+      updateDoc(userDoc(unauth, USER_A), { name: 'Anon' }),
+    );
+
+    // ---------- PRIVATE USERS: deletion denied ----------
+    await expectDenied('owner private user delete', deleteDoc(userDoc(userA, USER_A)));
+    await expectDenied(
+      'cross-user private user delete',
+      deleteDoc(userDoc(userB, USER_A)),
+    );
+    await expectDenied(
+      'unauth private user delete',
+      deleteDoc(userDoc(unauth, USER_A)),
+    );
+
+    // ---------- PRIVATE USERS: legacy compatibility ----------
+    const legacyUser = env.authenticatedContext(USER_LEGACY).firestore();
+    const legacyDoc = userDoc(legacyUser, USER_LEGACY);
+    await assertSucceeds(updateDoc(legacyDoc, { name: 'Legacy Rename' }));
+    const legacyAfter = await adminGet(env, `users/${USER_LEGACY}`);
+    assert.strictEqual(legacyAfter.data().legacyFlag, true);
+    assert.strictEqual(legacyAfter.data().currentHouseId, 'house-1');
+    assert.strictEqual(legacyAfter.data().rating, 4.5);
+    assert.strictEqual(legacyAfter.data().name, 'Legacy Rename');
+    await expectDenied(
+      'legacy private user cannot mutate currentHouseId',
+      updateDoc(legacyDoc, { currentHouseId: 'house-2' }),
+    );
+
+    // Admin SDK operations remain compatible.
+    await env.withSecurityRulesDisabled(async (context) => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'users', 'user-admin'), {
+        uid: 'user-admin',
+        name: 'Admin Managed',
+        username: 'admin_name',
+      });
+      await updateDoc(doc(adminDb, 'users', 'user-admin'), {
+        username: 'admin_renamed',
+      });
+      await updateDoc(doc(adminDb, 'users', USER_A), { fcmToken: deleteField() });
+      await deleteDoc(doc(adminDb, 'users', 'user-admin'));
+    });
+    console.log('Admin SDK private user writes bypass rules (backend compatible).');
 
     // ---------- HOUSE PUBLIC: reads ----------
     await assertSucceeds(getDoc(housePublicDoc(userA, 'house-1')));
@@ -292,10 +560,7 @@ async function run() {
     );
     await expectDenied('username delete', deleteDoc(usernameDoc(userB, 'takenname')));
 
-    // ---------- REGRESSION: existing collections unchanged ----------
-    await assertSucceeds(getDoc(doc(userA, 'users', USER_A)));
-    await assertSucceeds(getDoc(doc(userB, 'users', USER_A)));
-    await expectDenied('unauth users read', getDoc(doc(unauth, 'users', USER_A)));
+    // ---------- REGRESSION: other collections unchanged ----------
     await assertSucceeds(getDoc(doc(userA, 'houses', 'house-1')));
     await assertSucceeds(getDoc(doc(userB, 'houses', 'house-1')));
     await expectDenied('unauth houses read', getDoc(doc(unauth, 'houses', 'house-1')));
@@ -307,6 +572,7 @@ async function run() {
     } else {
       console.log('All public-data authorization attacks denied.');
     }
+    console.log(`Denied security probes: ${deniedSecurityProbes}`);
     assert.strictEqual(
       permittedBypasses.length,
       0,
