@@ -10,7 +10,7 @@ import 'package:roovia/screens/main_screen.dart';
 import 'package:roovia/services/fcm_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'screens/expense_detail_screen.dart';
-import 'firebase_options.dart';
+import 'firebase_environment.dart';
 
 /// Declarative startup destination. Pure and unit-testable:
 /// errors never resolve to signed-out; [initializing] always shows splash.
@@ -46,7 +46,7 @@ bool notificationHasDestination(Map<String, String>? payload) {
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await Firebase.initializeApp(options: FirebaseEnvironmentConfig.options);
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
   final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();

@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/foundation.dart';
+import 'package:roovia/firebase_environment.dart';
 
 final FlutterLocalNotificationsPlugin _localNotificationsPlugin = FlutterLocalNotificationsPlugin();
 bool _localNotificationsReady = false;
@@ -124,7 +125,7 @@ Map<String, String>? _decodeNotificationPayload(String? payload) {
 /// Must be a top-level function to handle background messages.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(options: FirebaseEnvironmentConfig.options);
   debugPrint('FCM background message received: ${message.data}');
   await _showRemoteMessageAsLocalNotification(message);
 }
