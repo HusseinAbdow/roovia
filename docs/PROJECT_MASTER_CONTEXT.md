@@ -1,5 +1,15 @@
 # Roovia Project Master Context
 
+> **SUPERSEDED (2026-11-15):** this file is retained as a historical record.
+> It was last updated **2026-07-01** and does **not** reflect the October–November 2026
+> security work (`user_profiles`, `house_public`, `usernames/`, private `users/{uid}`
+> rules, trusted Callables, Android environment isolation) — several access statements
+> below are now false. The canonical document is
+> **[docs/project-continuity/PROJECT_MASTER_CONTEXT.md](project-continuity/PROJECT_MASTER_CONTEXT.md)**,
+> with current progress in
+> [PROJECT_CURRENT_STATE.md](project-continuity/PROJECT_CURRENT_STATE.md).
+> When this file and the live rules/code disagree, **the code and rules win**.
+
 Last updated: 2026-07-01
 
 This is the primary context document for Roovia. If this file conflicts with older docs, follow this file and the live codebase.
