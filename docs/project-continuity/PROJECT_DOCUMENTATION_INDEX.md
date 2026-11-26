@@ -4,6 +4,7 @@
 **Purpose:** single inventory of **all** Markdown documentation in the repository, with authority levels and staleness status.
 **Last reviewed:** **2026-11-15** (full repository Markdown sweep; 31 files at sweep time, 34 after this governance set was added).
 **Reviewed by:** OpenCode session, Phase 2D.15.
+**Targeted update:** **2026-11-26** — `AGENTS.md` and `PROJECT_OPERATING_SYSTEM.md` rows refreshed for decision **D-020** (Product Owner task authorization); `PROJECT_DECISION_LOG.md` now holds D-001…D-020; the `Reviewed` column of the five continuity rows edited that day was advanced to 2026-11-26. No files added or removed, so no new links; no full sweep was performed.
 
 > **Authority rule:** source code and security rules are always authoritative over documentation.
 > When two documents disagree, the one with the higher authority level below wins — and the loser must be corrected or flagged here.
@@ -37,7 +38,7 @@
 
 | Path | Purpose | Authority | Components | Status | Reviewed | Known inconsistencies | Update triggers |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `AGENTS.md` | Permanent entry-point instructions for coding agents (10 required steps + safety restrictions) | `ENTRY` | all | `CURRENT` | 2026-11-15 | none — created this session | any change to workflow, approvals, safety rules, or the continuity file set |
+| `AGENTS.md` | Permanent entry-point instructions for coding agents (pre-work reads, in-work rules, **mandatory Product Owner task authorization**, safety restrictions) | `ENTRY` | all | `CURRENT` | 2026-11-26 | none | any change to workflow, approvals, task authorization, safety rules, or the continuity file set |
 | `README.md` | Stock Flutter starter text | `HISTORICAL` | none | `OUTDATED` | 2026-11-15 | does not describe the product at all | when a public/introduction readme is explicitly requested |
 | `PROJECT_CONTEXT_FOR_CHATGPT.md` | Post-mortem of the 2026-09-26 payment-rejection dialog crash and its fix | `SESSION-RECORD` | `expense_detail_screen.dart` | `HISTORICAL` | 2026-11-15 | none — content is a dated incident record | never (append a new incident record instead) |
 
@@ -91,13 +92,13 @@
 
 | Path | Purpose | Authority | Components | Status | Reviewed | Known inconsistencies | Update triggers |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `docs/project-continuity/PROJECT_OPERATING_SYSTEM.md` | How work is done: workflow, approvals, testing, Git safety, **documentation governance** | `CANONICAL` | process | `CURRENT` | 2026-11-15 | extended this session with §13–§15 governance rules | workflow/policy change |
+| `docs/project-continuity/PROJECT_OPERATING_SYSTEM.md` | How work is done: workflow, approvals, testing, Git safety, **documentation governance**, and the **Product Owner task lifecycle (§16, D-020)** | `CANONICAL` | process | `CURRENT` | 2026-11-26 | §13–§15 governance added 2026-11-15; §16 task authorization added 2026-11-26 | workflow/policy change |
 | `docs/project-continuity/PROJECT_MASTER_CONTEXT.md` | What Roovia is: identity, stack, architecture, data model, functions, constraints | `CANONICAL` | architecture | `CURRENT` | 2026-11-15 | none known (written from source this cycle) | architecture, schema, stack, or function changes |
-| `docs/project-continuity/PROJECT_CURRENT_STATE.md` | Where the project is now: branch, phase, status, next task | `CANONICAL` | planning | `CURRENT` | 2026-11-15 | updated 2026-11-15 for Phase 2D.15; decision-ID cross-references corrected | **end of every session** |
-| `docs/project-continuity/PROJECT_DECISION_LOG.md` | Decisions D-001…D-019 with statuses | `CANONICAL` | planning | `CURRENT` | 2026-11-15 | pilot (D-013) and UI direction (D-015) correctly remain unapproved | any decision status change |
-| `docs/project-continuity/PROJECT_DEVELOPMENT_LOG.md` | Append-only chronology of significant work | `CANONICAL` | history | `CURRENT` | 2026-11-15 | append-only — never rewrite | **end of every meaningful session** |
-| `docs/project-continuity/PROJECT_DOCUMENTATION_INDEX.md` (this file) | Inventory + authority + staleness of all Markdown | `CANONICAL` | documentation | `CURRENT` | 2026-11-15 | — | any document added, removed, or re-statused |
-| `docs/project-continuity/AI_SESSION_HANDOFF.md` | Mandatory OpenCode ↔ ChatGPT handoff (sections A–H) | `CANONICAL` | session sync | `CURRENT` | 2026-11-15 | created this session | **end of every meaningful session** |
+| `docs/project-continuity/PROJECT_CURRENT_STATE.md` | Where the project is now: branch, phase, status, next task | `CANONICAL` | planning | `CURRENT` | 2026-11-26 | §1 Git facts + §1.1 collaboration status refreshed for publication/D-020; older sections retained as history | **end of every session** |
+| `docs/project-continuity/PROJECT_DECISION_LOG.md` | Decisions D-001…D-020 with statuses | `CANONICAL` | planning | `CURRENT` | 2026-11-26 | pilot (D-013) and UI direction (D-015) correctly remain unapproved | any decision status change |
+| `docs/project-continuity/PROJECT_DEVELOPMENT_LOG.md` | Append-only chronology of significant work | `CANONICAL` | history | `CURRENT` | 2026-11-26 | append-only — never rewrite | **end of every meaningful session** |
+| `docs/project-continuity/PROJECT_DOCUMENTATION_INDEX.md` (this file) | Inventory + authority + staleness of all Markdown | `CANONICAL` | documentation | `CURRENT` | 2026-11-26 | — | any document added, removed, or re-statused |
+| `docs/project-continuity/AI_SESSION_HANDOFF.md` | Mandatory OpenCode ↔ ChatGPT handoff (sections A–H) | `CANONICAL` | session sync | `CURRENT` | 2026-11-26 | rewritten for 2026-11-26 (D-020); the 2026-11-15 handoff is preserved in the development log | **end of every meaningful session** |
 
 ---
 

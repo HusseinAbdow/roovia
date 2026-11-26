@@ -40,6 +40,7 @@ Conversational AI has no memory between sessions. **The repository plus this doc
 - Approve scope, approvals for push/deploy/delete, and strategic direction.
 - Resolve decisions marked `PROPOSED` / `DISCUSSED`.
 - Keep credentials out of the repository.
+- **Assign one task at a time** (`ASSIGN` in §16), review each submitted PR, integrate it, and explicitly authorize the next task. Nothing starts without that assignment.
 
 ### Hard rule
 **No tool may represent a proposal as an approved decision, or an intention as a completed result.**
@@ -72,9 +73,9 @@ UNDERSTAND / INSPECT
 7. **DOCUMENT** — Update the affected canonical doc(s) in place in the same change.
 8. **REVIEW** — Diff review: confirm nothing unrelated changed, no secrets added.
 9. **HANDOFF** — Update `PROJECT_CURRENT_STATE.md` (branch, HEAD, status, next task) so the next session can resume.
-10. **CONTINUE** — Only after handoff, take the next task.
+10. **CONTINUE** — Only after handoff **and explicit Product Owner authorization** (§16), start the next task. Never take a task on your own initiative.
 
-**One focused development task at a time.** Do not batch unrelated changes.
+**One focused development task at a time.** Do not batch unrelated changes. §3 is the *technical* loop inside one task; §16 is the *owner-facing gate* that decides when a task may begin and when it must stop.
 
 ---
 
@@ -114,6 +115,8 @@ Before writing code or docs, inspect:
 
 Plans must name: goal, files to change, risk, validation steps, and what will *not* be touched.
 
+Under the Product Owner task-authorization lifecycle (§16, decision D-020), the `ASSIGN` message for a task **is** the explicit approval required above for that task's plan (where a plan is required), its commit, and the push of its PR branch. It approves nothing outside the assigned scope.
+
 ---
 
 ## 6. Testing and validation standards
@@ -128,8 +131,8 @@ Plans must name: goal, files to change, risk, validation steps, and what will *n
 
 ## 7. Git safety
 
-- Work on the current branch unless told otherwise. Last verified: `feature/dashboard-copilot`.
-- **Never push without explicit approval.** The branch is intentionally ahead of origin.
+- Work only on your per-task `feature/*` branch (§16.2 rule 1). The approved integration branch named in `PROJECT_CURRENT_STATE.md` §1.1 is never a working branch; `main` is never a working branch either. Last verified integration branch: `feature/dashboard-copilot`.
+- **Never push without explicit approval.** Last verified 2026-11-26: `feature/dashboard-copilot` is in sync with origin at `b15f9a0`. A task assignment covers only that task's PR branch (§16).
 - Do not commit unless explicitly asked to commit.
 - Never run `git reset`, `rebase`, `merge`, `checkout <other-branch>`, `clean`, or destructive stash operations without explicit approval.
 - Preserve unrelated working-tree modifications and untracked files exactly as found.
@@ -145,7 +148,7 @@ Canonical directory: **`docs/project-continuity/`** — seven files:
 
 | File | Purpose | Update cadence |
 | --- | --- | --- |
-| `PROJECT_OPERATING_SYSTEM.md` | How AI assistants must work on Roovia, including documentation governance (this file) | on policy change |
+| `PROJECT_OPERATING_SYSTEM.md` | How AI assistants must work on Roovia: workflow, approvals, testing, Git safety, documentation governance, and the Product Owner task lifecycle (§16) | on policy change |
 | `PROJECT_MASTER_CONTEXT.md` | What Roovia *is*: vision, architecture, stack, models | on architecture/schema/stack change |
 | `PROJECT_CURRENT_STATE.md` | Where the project *is right now*: branch, phase, status, next task | **end of every session** |
 | `PROJECT_DECISION_LOG.md` | What was *decided*, with status and evidence | when a decision changes status |
@@ -285,3 +288,47 @@ Therefore:
 4. **ChatGPT must challenge inconsistencies** between what it is told, the documentation, and any supplied source — and must not smooth them over.
 5. **No implementation may proceed on unsupported historical assumptions.** If a claim cannot be traced to the repository, current docs, or an owner statement, treat it as `UNKNOWN` and verify or ask.
 6. ChatGPT produces plans and reviews; OpenCode performs repository work. Neither may fabricate approvals, test results, commits, or deployment states.
+
+---
+
+## 16. Product Owner task authorization and development continuation (permanent)
+
+**Decision:** **D-020**, `APPROVED` by the Product Owner on 2026-11-26. This section governs **who starts work and when work stops**. It sits around §3: §3 is the technical loop *inside* one task, §16 is the owner-facing gate *around* tasks.
+
+### 16.1 The lifecycle
+
+```
+ASSIGN → PLAN → IMPLEMENT → TEST → SUBMIT PR → STOP → OWNER REVIEW → OWNER INTEGRATES → OWNER AUTHORIZES NEXT TASK
+```
+
+| Stage | Who | What happens |
+| --- | --- | --- |
+| **ASSIGN** | Product Owner | Names one task, its scope and constraints. **The only thing that authorizes work to begin.** |
+| **PLAN** | Developer / agent | Short plan (goal, files, risk, validation, out-of-scope). Wait for approval whenever §5 requires it. |
+| **IMPLEMENT** | Developer / agent | Only the assigned scope. No drive-by refactors, no adjacent fixes. |
+| **TEST** | Developer / agent | `flutter analyze --no-pub`, `flutter test --no-pub`, emulator JS tests when rules/functions change. Report **actual** output. |
+| **SUBMIT PR** | Developer / agent | Commit, push the task branch, open the pull request **with the approved integration branch as its base**, send the completion report (files changed, validation results, PR link). |
+| **STOP** | Developer / agent | End with the exact line: `TASK COMPLETED — AWAITING PRODUCT OWNER REVIEW` |
+| **OWNER REVIEW** | Product Owner | Reviews the PR; may request changes — the *same* task returns to PLAN. |
+| **OWNER INTEGRATES** | Product Owner | Merges the PR. **Contributors never merge their own PRs.** |
+| **OWNER AUTHORIZES NEXT TASK** | Product Owner | Explicit `ASSIGN` for the next task. Nothing starts before this. |
+
+### 16.2 Rules
+
+1. **Dedicated branch per task.** Every assigned task starts on its **own new `feature/<task-slug>` branch, cut from the latest approved integration branch**. Implementing directly on the integration branch or on `main` is **prohibited** — the integration branch is never a working branch. Its current name comes from `PROJECT_CURRENT_STATE.md` §1.1 or from the owner's `ASSIGN` — never from memory.
+2. **One active authorized task at a time** per contributor. No parallel "quick" tasks.
+3. **The stopping condition is exact.** After the PR and the completion report, output `TASK COMPLETED — AWAITING PRODUCT OWNER REVIEW` and stop. Do not start anything else — including documentation cleanups noticed while finishing.
+4. **Planning is not authorization.** Weekly planning, roadmap reviews, backlog grooming, estimating, and decision-log discussions produce **candidates only**. A roadmap item, a `PROPOSED`/`DISCUSSED` decision (e.g. D-013, D-015), or a "next task" recommendation written in `PROJECT_CURRENT_STATE.md` is **not** an assignment and must not be started.
+5. **Only an `ASSIGN` authorizes implementation**, and only for the named task.
+6. **Requested changes** raised by the owner during review belong to the **same** task: re-enter PLAN → IMPLEMENT → TEST, push to the same task branch, update the PR, and stop again with the same line. A change request never authorizes a different task.
+7. **Unexpected discoveries** (a defect elsewhere, a stale document, an unrelated failing test, a conflict, a secret found in history): **do not fix it inside the current task.** Report it in the completion report or session handoff as a candidate task and ask the owner whether to fold it into the current scope or queue it. If it blocks the assigned task, stop and ask.
+8. **PR submission is included in the assignment.** Committing and pushing the assigned task's branch and opening the PR need no separate approval. Everything else still does: other branches, `main`, tags, merges, rebases, resets, deploys, data changes, GitHub settings (D-017).
+9. **Contributors never integrate.** No self-merge, no merging `main`, no branch surgery — the owner integrates.
+10. **Handoff still applies at every stop point** (§12, §13.3) so the next session can resume read-only.
+
+### 16.3 Onboarding — new developer or new agent
+
+1. **Read-only recovery first.** Clone the repository, then read `AGENTS.md`, this file, `PROJECT_CURRENT_STATE.md`, `PROJECT_DECISION_LOG.md`, `AI_SESSION_HANDOFF.md`, and `PROJECT_DOCUMENTATION_INDEX.md`; inspect `git status`, `git log --oneline -30`, `git branch -vv`, `git stash list`. **Change nothing** — no stage, commit, push, branch, merge, or file edit — until the first task is assigned.
+2. **Wait for `ASSIGN`.** The first task arrives explicitly from the Product Owner; nothing in the repository authorizes work by itself.
+3. Run the lifecycle for that task and stop at `TASK COMPLETED — AWAITING PRODUCT OWNER REVIEW`.
+4. The owner reviews, integrates, and authorizes the next task — then the cycle repeats.

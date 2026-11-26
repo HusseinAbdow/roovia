@@ -165,3 +165,25 @@ Not run: emulator JS rules tests; Android builds; any Firebase/network operation
 
 ### Preserved
 - All pre-existing modified tracked files, all untracked files, and `stash@{0}` untouched. No files deleted. Nothing staged, committed, pushed, deployed, or reset.
+
+---
+
+## 2026-11-26 — Integration branch published; Product Owner task authorization protocol (D-020) `[SESSION]`
+
+**Mode:** owner-approved publication followed by documentation-only governance work. No application source, rules, functions, Firebase configuration, credentials, or data changes.
+
+### Publication (owner-approved)
+- Commit `b15f9a0` `docs: publish agent entry point, continuity set, ADRs and topic docs` — 26 files (25 new + 1 modified), 2 286 insertions: root `AGENTS.md`, the seven `docs/project-continuity/` files, ADR-001…005, `docs/changelog/2026-07-17-session-01.md`, the 11 `docs/` topic documents, and the `SUPERSEDED` banner in `docs/PROJECT_MASTER_CONTEXT.md`. Excluded and left local: `.vscode/settings.json`, `analysis_options.yaml`, `android/gradle.properties`, `test/firestore_rules/username_rules_test.js`.
+- `git push origin feature/dashboard-copilot` → `8aebf76..b15f9a0` (fast-forward, no force). Remote HEAD verified with `git ls-remote`: `b15f9a04671a04710458e77ea837fb4e61379296`. Pre-push scans found no credentials or prohibited files (placeholder strings occur only in tests; `lib/firebase_options_staging.dart` is a `null` stub).
+- Not pushed: `main`, `development`, `feature/analytics-dashboard`, `backup-before-roovia-reset`, tags (remote has 0). `stash@{0}` untouched.
+
+### Documentation (this session)
+- Recorded **D-020** Product Owner task authorization protocol (`APPROVED` 2026-11-26): `ASSIGN → PLAN → IMPLEMENT → TEST → SUBMIT PR → STOP → OWNER REVIEW → OWNER INTEGRATES → OWNER AUTHORIZES NEXT TASK`, one active task at a time, exact stop line `TASK COMPLETED — AWAITING PRODUCT OWNER REVIEW`, planning ≠ authorization, handling of change requests and unexpected discoveries.
+- Updated: `AGENTS.md` (mandatory authorization section), `PROJECT_OPERATING_SYSTEM.md` (new §16 + §2/§3/§5/§7/§8 consistency), `PROJECT_DECISION_LOG.md` (D-020), `PROJECT_CURRENT_STATE.md` (published branch/commit, §1.1 collaboration status, validation refresh), `AI_SESSION_HANDOFF.md` (rewritten for this session), `PROJECT_DOCUMENTATION_INDEX.md` (responsibility rows, D-range corrected to D-001…D-020, `Reviewed` dates), and this entry.
+- Nothing from this documentation turn was staged, committed, or pushed — Git restrictions for the turn.
+
+### Discoveries recorded
+1. Remote `main` is at `a6d1d15`, ahead of the cached `origin/main` (`d4020ad`); those commits have never been fetched locally. Flagged for the owner — inspect before any `main` work.
+2. `test/firestore_rules/username_rules_test.js` (untracked) fails against current `firestore.rules` because it encodes a rejected rules-only design superseded by `37f7344`/D-010; it must not be published as-is.
+3. `username_audit_test.js` cannot run because `firebase.json` has no `emulators.auth` block — `--only firestore,auth` starts Firestore only, so Auth calls fall through to production credentials. Adding that block is a repository change needing approval.
+4. Emulator tests require JDK ≥ 21 (`firebase-tools` 15.30.2) and `NODE_PATH=<repo>/functions/node_modules`; the run command printed in the test headers does not resolve modules on a clean clone.

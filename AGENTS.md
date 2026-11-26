@@ -1,7 +1,7 @@
 # AGENTS.md — Instructions for Coding Agents Working on Roovia
 
 **Audience:** every coding agent that touches this repository (OpenCode, future AI providers, and any tool that reads `AGENTS.md`).
-**Status:** ACTIVE. Last reviewed: 2026-11-15.
+**Status:** ACTIVE. Last reviewed: 2026-11-26 (added mandatory Product Owner task authorization).
 **Authority:** this file is the entry point. The detailed rules live in `docs/project-continuity/`. Where this file and the continuity documents disagree, the continuity documents win; where any document and the source code or security rules disagree, **the source and rules win**.
 
 ---
@@ -16,6 +16,28 @@
 6. **Inspect actual source before relying on documentation.** Docs lag code. Read the real files for the area you touch (`lib/`, `functions/`, `firestore.rules`, `storage.rules`, `android/`, `test/`).
 7. **Read current state** — `docs/project-continuity/PROJECT_CURRENT_STATE.md` for phase, pending work, and the immediate next task.
 
+## Task authorization (mandatory) — Product Owner controlled
+
+Development proceeds only through the owner-approved lifecycle (permanent rule, decision **D-020**):
+
+```
+ASSIGN → PLAN → IMPLEMENT → TEST → SUBMIT PR → STOP → OWNER REVIEW → OWNER INTEGRATES → OWNER AUTHORIZES NEXT TASK
+```
+
+- **Exactly one active authorized task at a time.** The Product Owner's `ASSIGN` names the task and its scope. Nothing else is authorized.
+- **One dedicated branch per task.** Create a **new `feature/<task-slug>` branch cut from the latest approved integration branch** — the name is whatever `PROJECT_CURRENT_STATE.md` §1.1 or the `ASSIGN` states, never a remembered value. **Never implement directly on the integration branch or on `main`**; those are never working branches.
+- **Never start a second task** — including a "quick fix", a "while I am here" cleanup, or an item already listed on a roadmap — until the owner has reviewed the submitted PR, integrated it, and **explicitly authorized the next task**.
+- **PLAN before touching files.** Submit a short plan (goal, files to change, risk, validation steps, what will *not* be touched) and wait for approval whenever `PROJECT_OPERATING_SYSTEM.md` §5 requires it.
+- **TEST before submitting.** Run `flutter analyze --no-pub` and `flutter test --no-pub` (plus the emulator JS tests when `firestore.rules`, `storage.rules`, or `functions/**` change) and report the **actual** output.
+- **SUBMIT PR** — commit and push only the assigned task's branch and open a pull request **targeting the approved integration branch as its base**. That push is part of the authorized task; it does **not** authorize any other push, merge, rebase, reset, deploy, deletion, tag, or branch operation (D-017 still applies to everything else).
+- **STOP with this exact line** after the completion report and PR link — then do nothing else:
+  `TASK COMPLETED — AWAITING PRODUCT OWNER REVIEW`
+- **Roadmap items, future-task lists, and `PROPOSED`/`DISCUSSED` decisions are not authorization.** Only an explicit `ASSIGN` from the Product Owner starts work (weekly planning produces candidates, not approvals).
+- **Requested changes and unexpected discoveries** (owner feedback on the PR, a defect elsewhere, a stale document, an unrelated failing test): report them. Fold them into the current task only if the owner says so; otherwise record them as candidates and wait. Never silently expand scope.
+- **A new developer or agent must begin with read-only recovery** — inspect Git state and the continuity documents, change nothing — until the Product Owner assigns the first task.
+
+Full governance: `docs/project-continuity/PROJECT_OPERATING_SYSTEM.md` §16.
+
 ## While working
 
 8. **Follow approval requirements** — see the approval table in `PROJECT_OPERATING_SYSTEM.md` §5. Anything touching rules, functions, data, or new behavior needs explicit owner approval first.
@@ -28,7 +50,7 @@
 
 ## Safety restrictions (always in force)
 
-- **No commits** unless explicitly asked. **No pushes, no deployments, no data deletions, no migrations** without explicit owner approval.
+- **No commits** unless explicitly asked. **No pushes, no deployments, no data deletions, no migrations** without explicit owner approval. A Product Owner task assignment (`ASSIGN`) authorizes the commit and branch push that submit *that one task's* PR; every other push, deploy, deletion, or migration still needs separate explicit approval.
 - **No branch switching, `git reset`, `rebase`, `merge`, `clean`, or stash operations** (drop/apply/stash-push) without explicit owner approval.
 - **Preserve all existing working-tree modifications, untracked files, and stashes exactly as found.** They belong to the owner.
 - **Never expose secrets** — API keys, `google-services.json` contents, keystores, tokens, passwords. Keep gitignored secrets gitignored; never paste them into docs, commits, logs, or chat output.

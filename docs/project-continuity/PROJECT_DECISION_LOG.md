@@ -2,7 +2,7 @@
 
 **Canonical location:** `docs/project-continuity/`
 **Purpose:** durable record of project decisions, with honest status.
-**Last updated:** 2026-11-15
+**Last updated:** 2026-11-26 (D-020 added; previous update 2026-11-15)
 
 ## Status vocabulary (use only these)
 
@@ -243,6 +243,18 @@
 - **Decision:** `docs/project-continuity/` holds the five canonical documents. Topic docs in `docs/` remain the detailed reference for their subject. `docs/PROJECT_MASTER_CONTEXT.md` and `docs/legacy-markdown/` are **historical**. Conflicts are corrected in place and logged.
 - **Approval status:** `APPROVED` (owner instruction, Phase 2D.14)
 - **Implementation status:** `IMPLEMENTED` — created 2026-11-15; `VERIFIED` pending the continuity audit in the final report.
+
+## D-020 — Product Owner task authorization and development continuation protocol
+
+- **Date:** 2026-11-26
+- **Subject:** who authorizes development work, how a task proceeds, and when work must stop
+- **Context:** work had been sequenced session-by-session by AI assistants using recommendations in `PROJECT_CURRENT_STATE.md` and roadmap items. That left the boundary between *planning* and *authorization* implicit, and there was no defined stopping point or mandatory owner review between tasks — a risk now that an additional developer has collaborator access.
+- **Alternatives:** (a) keep session-driven sequencing with implicit approval (rejected — no explicit owner gate, easy to start unassigned work); (b) let roadmap/decision-log items authorize themselves once written down (rejected — proposals are not approvals); (c) a formal stage-gate where the Product Owner assigns exactly one task at a time and reviews every PR before integration (chosen).
+- **Decision:** all development follows `ASSIGN → PLAN → IMPLEMENT → TEST → SUBMIT PR → STOP → OWNER REVIEW → OWNER INTEGRATES → OWNER AUTHORIZES NEXT TASK`. Exactly one task is authorized at a time; work stops on the exact line `TASK COMPLETED — AWAITING PRODUCT OWNER REVIEW`; only the Product Owner integrates and only the Product Owner can authorize the next task. Weekly planning produces **candidates, not approvals** — roadmap items, `PROPOSED`/`DISCUSSED` decisions, and "next task" notes in the documentation are **not** authorization. Owner change requests re-enter the *same* task; unexpected discoveries are reported and queued, never fixed inside the current scope. The task assignment itself authorizes that task's commit and PR-branch push; D-017 continues to govern every other push, deploy, deletion, or branch operation.
+- **Reasoning:** one task at a time keeps scope reviewable and diffs small; a mandatory stop prevents scope creep and "while I am here" changes; owner-only integration keeps the reviewed branch authoritative; separating planning from assignment keeps unapproved proposals from quietly becoming work.
+- **Consequences:** agents and developers must refuse to start work without an explicit `ASSIGN`, even when a document recommends a "next task". Completion reports become the review artifact. The lifecycle is recorded in `PROJECT_OPERATING_SYSTEM.md` §16 and summarized in root `AGENTS.md`. Existing approval rules (§5) and D-016/D-017/D-018/D-019 are unchanged and still apply.
+- **Approval status:** `APPROVED` (Product Owner instruction, 2026-11-26)
+- **Implementation status:** `IMPLEMENTED` (documentation only, 2026-11-26) — written into `AGENTS.md`, `PROJECT_OPERATING_SYSTEM.md` (new §16, plus §2/§3/§5/§7/§8 consistency edits), `PROJECT_CURRENT_STATE.md`, `AI_SESSION_HANDOFF.md`, and `PROJECT_DOCUMENTATION_INDEX.md`, with this entry and an append-only `PROJECT_DEVELOPMENT_LOG.md` record. **Not yet committed or pushed** at the time of writing; publication requires separate owner approval. **Adoption: `PENDING`** — no task has yet been executed under this protocol, so it is not yet `VERIFIED`.
 
 ---
 

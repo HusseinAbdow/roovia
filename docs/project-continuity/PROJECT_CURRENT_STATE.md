@@ -1,28 +1,32 @@
 # Roovia — Project Current State
 
 **Canonical location:** `docs/project-continuity/`
-**Last verified:** **2026-11-15** (repository inspection + `flutter analyze` + `flutter test`; validation re-run in the Phase 2D.15 session — same results)
+**Last verified:** **2026-11-26** for Git/publication/collaboration facts (§1 and §1.1); validation and project status previously verified **2026-11-15** (still current where re-stated).
 
 > This file answers: *where is the project right now?*
 > Update it at the end of every working session (documentation governance in `PROJECT_OPERATING_SYSTEM.md` §13).
 
 ---
 
-## 1. Verified repository facts (2026-11-15)
+## 1. Verified repository facts
+
+**Git rows below re-verified 2026-11-26; all other rows verified 2026-11-15 and retained as history.** Current published state: see §1.1.
 
 | Item | Value |
 | --- | --- |
-| Branch | `feature/dashboard-copilot` |
-| HEAD | `d1423d9c3b545145413bebea2499a131b6278702` |
-| HEAD subject / date | `build: isolate staging and production Firebase` — 2026-11-02 |
-| vs `origin/feature/dashboard-copilot` | **ahead by 10 commits** (branch point `8aebf76`, 2026-10-16) |
-| Total commits on branch | 56 (first: `161304d` 2026-03-06 `first roovia commit`) |
-| Remote | `git@github.com:HusseinAbdow/roovia.git` |
-| Other local branches | `development`, `main` (ahead 2), `feature/analytics-dashboard`, `backup-before-roovia-reset` |
+| Branch | `feature/dashboard-copilot` (**published integration branch**) |
+| HEAD | `b15f9a04671a04710458e77ea837fb4e61379296` (2026-11-26) |
+| HEAD subject / date | `docs: publish agent entry point, continuity set, ADRs and topic docs` — 2026-11-26 |
+| vs `origin/feature/dashboard-copilot` | **in sync — 0 ahead / 0 behind** (11 commits published 2026-11-26, `8aebf76..b15f9a0`) |
+| Total commits on branch | 57 (first: `161304d` 2026-03-06 `first roovia commit`) |
+| Remote | `git@github.com:HusseinAbdow/roovia.git` — two heads (`feature/dashboard-copilot`, `main`), zero tags |
+| Other local branches | `development`, `main` (ahead 2 of cached `origin/main`), `feature/analytics-dashboard`, `backup-before-roovia-reset` — **none pushed** |
 | Stash | `stash@{0}: On dashboard-copilot: WIP before Roovia analytics rollback review` — contains `lib/screens/alerts_screen.dart` (2-line change) and `lib/screens/house_dashboard_screen.dart` (775-line diff); stash total `+409 / −368`. **Untouched — do not drop or apply casually.** |
-| Tracked files | 219 |
+| Tracked files | 244 |
 
-### The 10 unpushed commits
+### The 10 commits that were unpushed at 2026-11-15 — PUBLISHED 2026-11-26
+
+*Historical list, retained as recorded. These 10 commits plus documentation commit `b15f9a0` were pushed to `origin/feature/dashboard-copilot` on 2026-11-26 (owner-approved fast-forward `8aebf76..b15f9a0`).*
 ```
 d1423d9 2026-11-02 build: isolate staging and production Firebase
 4da1089 2026-11-02 security: restrict private user document access
@@ -52,7 +56,28 @@ f42ae89 2026-10-20 feat: register with the unclaimed username sentinel
 
 **Gitignored but present locally:** `docs/legacy-markdown/`, `android/app/src/production/google-services.json`, `android/local.properties`, `functions/node_modules/`, `build/`, `.dart_tool/`.
 
-> **None of the above has been staged or committed.** Preserve all of it.
+> **2026-11-26 update:** every documentation file listed above was committed in `b15f9a0` (with the `SUPERSEDED` banner in `docs/PROJECT_MASTER_CONTEXT.md`) and published — that part of the "do not commit" note is now historical.
+> **Still uncommitted and preserved (verified 2026-11-26):** `M .vscode/settings.json`, `M analysis_options.yaml`, `M android/gradle.properties`, untracked `test/firestore_rules/username_rules_test.js`, and `stash@{0}`. Do not stage, commit, or discard them without owner instruction.
+
+### 1.1 Current verified state and collaboration status (2026-11-26)
+
+**Published integration branch:** `feature/dashboard-copilot`
+- **Integration branch for new task branches (as of 2026-11-26):** `feature/dashboard-copilot` — cut every per-task `feature/*` branch from it (D-020 §16.2 rule 1). Confirm the name in the `ASSIGN`; the owner may name a different branch at any time.
+- Remote HEAD: `b15f9a04671a04710458e77ea837fb4e61379296` — verified with `git ls-remote origin refs/heads/feature/dashboard-copilot` on 2026-11-26; identical to local HEAD (0 ahead / 0 behind).
+- Publish event: owner-approved `git push origin feature/dashboard-copilot` → `8aebf76..b15f9a0` (fast-forward, no force). Pre-push checks recorded in `PROJECT_DEVELOPMENT_LOG.md`.
+- The branch now carries the complete documentation set, so a fresh clone of `feature/dashboard-copilot` contains `AGENTS.md` and all seven `docs/project-continuity/` files.
+- **Not published:** local `main` (`948c797`, 2 commits), `development`, `feature/analytics-dashboard`, `backup-before-roovia-reset`, and all tags. Remote `main` is at `a6d1d15` — **never fetched locally**; inspect with an owner-approved `git fetch origin main` before any `main` work.
+
+**Collaboration / onboarding status:**
+- A second developer has collaborator access; the onboarding basis is the published documentation set plus this file.
+- **D-020 is in force (2026-11-26):** work begins only on an explicit Product Owner `ASSIGN` → `PLAN` → `IMPLEMENT` → `TEST` → `SUBMIT PR` → **stop** at `TASK COMPLETED — AWAITING PRODUCT OWNER REVIEW` → owner review → owner integrates → owner authorizes the next task. One active task at a time; roadmap items and `PROPOSED` decisions are not authorization; new contributors start with **read-only recovery**.
+- **No task has been assigned under D-020 yet.** Nothing may start until the Product Owner assigns one.
+
+**Validation refresh (2026-11-26, actual output):**
+- `flutter analyze --no-pub` → **No issues found** (28.0s).
+- `flutter test --no-pub` → **132 passed, 1 failed** (the known `test/widget_test.dart` counter baseline).
+- Emulator JS suite executed for the first time in a recorded session → **8 passed, 2 failed**: `username_rules_test.js` (untracked; encodes a rejected rules-only design and cannot pass against current rules) and `username_audit_test.js` (blocked because `firebase.json` has no `emulators.auth` block — configuration gap, not a code defect).
+- Android builds and Firebase deployment checks: **not run** (deployment state remains `UNKNOWN`).
 
 ---
 
@@ -178,10 +203,11 @@ These numbers are a rough planning aid derived from the checklist above, **not**
 
 1. **Owner decision required:** early-access pilot direction (**D-013**) — does `roovia-app` become pilot + long-term production, or is a separate staging project still required?
 2. **Owner decision required:** UI/brand direction (**D-015**) — approve/deny the "modern premium friendly-social" direction and the proposed work order.
-3. Re-run the emulator-based JS rules tests and record results.
+3. ~~Re-run the emulator-based JS rules tests and record results.~~ **Done 2026-11-26** — 8 passed / 2 failed (results in §1.1). Follow-ups now pending: decide the fate of the untracked `test/firestore_rules/username_rules_test.js` (fails against current rules), and approve adding an `emulators.auth` block to `firebase.json` so `username_audit_test.js` can run.
 4. Verify what is actually deployed in Firebase (rules + functions) vs the repository.
 5. When approved: UI/UX audit → logo/brand → design system → onboarding → dashboard redesign → core screens → polish.
 6. House-deletion cascade gap; release signing; crash reporting (all awaiting priority confirmation).
+7. **Under D-020:** no implementation work may begin until the Product Owner assigns a task. Candidate tasks (not authorization): documentation reconciliation C-1 → C-2 → C-3 (documentation-only), and the two owner decisions above.
 
 ---
 
@@ -190,7 +216,7 @@ These numbers are a rough planning aid derived from the checklist above, **not**
 | Item | Notes |
 | --- | --- |
 | `test/widget_test.dart` "Counter increments smoke test" | **Fails by design of the stale template.** Known baseline; only fix if that becomes the approved task. |
-| Emulator JS tests not re-run | Coverage exists but freshness is unverified as of 2026-11-15. |
+| Emulator JS tests | **Re-run 2026-11-26:** 8 passed, 2 failed (`username_rules_test.js` — untracked, rejected design; `username_audit_test.js` — missing `emulators.auth` config). See §1.1. |
 | `docs/` topic files dated 2026-07-17 | Predate the Oct/Nov security work. Known stale points: `FIRESTORE_STRUCTURE.md` and root `PROJECT_MASTER_CONTEXT.md` still say *any signed-in user can read user documents* (now false), and no topic doc mentions `user_profiles`, `house_public`, or `usernames`. **Rules and code are authoritative.** |
 | `functions/publicProfile.js` header | Says client writes to `user_profiles` are still possible; `firestore.rules` now denies them. Header comment is stale — rules are authoritative. |
 | `currentHouseId` | Read in join logic, no visible write path — legacy/incomplete guard. |
@@ -222,6 +248,8 @@ See `PROJECT_DECISION_LOG.md`. Currently open:
 >
 > Then start the **UI/UX audit** as the first development task, per the owner's stated priority order.
 > Nothing else should begin until those decisions are recorded.
+>
+> **D-020 gate (added 2026-11-26):** even once those decisions are recorded, no task begins without an explicit Product Owner `ASSIGN`, exactly one task at a time, stopping at `TASK COMPLETED — AWAITING PRODUCT OWNER REVIEW`. A new contributor's first step is read-only recovery until assigned.
 
 ---
 
